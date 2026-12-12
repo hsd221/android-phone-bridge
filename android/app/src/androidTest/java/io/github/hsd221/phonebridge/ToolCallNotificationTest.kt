@@ -7,16 +7,19 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.UiAutomation
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import android.view.View
+import android.view.WindowManager
 import android.widget.Switch
 import android.widget.TextView
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -100,6 +103,19 @@ class ToolCallNotificationTest {
         instrumentation.runOnMainSync { notifications.finish("not-a-running-call") }
         assertNotNull(task())
         instrumentation.runOnMainSync { notifications.finish("notification-fixture-second") }
+        Thread.sleep(1000)
+        assertTrue("A quick call disappeared before it could be read", taskText()?.contains("phone_ui") == true)
+        eventually("Finished task still claims to be running") {
+            taskText() == context.getString(R.string.call_finished, "phone_ui") &&
+                task()?.extras?.getCharSequence(Notification.EXTRA_SUB_TEXT) == null
+        }
+        val remaining = requireNotNull(task()).timeoutAfter
+        assertTrue("Completed notice needs reading time and automatic expiry", remaining in 3500L..5000L)
+        instrumentation.runOnMainSync { notifications.begin("next", "phone_back") }
+        eventually("A new call did not replace the summary") { taskText()?.contains("phone_back") == true }
+        Thread.sleep(remaining)
+        assertTrue("Old timeout hid an active call", taskText()?.contains("phone_back") == true)
+        instrumentation.runOnMainSync { notifications.finish("next") }
         eventually("Idle task notification was not removed") { task() == null }
         assertTrue("Task completion must not cancel the connection notification", connectionPresent())
     }
@@ -122,6 +138,22 @@ class ToolCallNotificationTest {
         assertNotNull(task())
         instrumentation.runOnMainSync { notifications.clear(); notifications.clear(); notifications.finish(privateRequestId) }
         eventually("Disconnect/stop cleanup left a task notification") { task() == null }
+        val secret = "private-input-and-node-content"
+        val target = CallTarget().apply { node = Rect(2, 2, 20, 20) }
+        val input = target.summary(context, "phone_input", JSONObject().put("text", secret).put("nodeId", secret))
+        assertEquals(0, input.start)
+        instrumentation.runOnMainSync {
+            notifications.begin(privateRequestId, "phone_input")
+            notifications.finish(privateRequestId, CallOutcome.FINISHED, input)
+            notifications.begin("failed", "phone_tap")
+            notifications.finish("failed", CallOutcome.UNKNOWN, null)
+        }
+        eventually("Unknown dispatch outcome was not shown") { taskText() == context.getString(R.string.call_unknown, "phone_tap") }
+        val extras = requireNotNull(task()).extras
+        assertTrue(extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString().contains(input.title(context)))
+        assertFalse(extras.toString().contains(secret))
+        assertFalse(extras.toString().contains(privateRequestId))
+        assertFalse(extras.toString().contains("phone_back"))
     }
 
     @Test fun eligibilityControlsTheSettingsSwitchAndRefreshesAfterReturn() {
@@ -166,9 +198,43 @@ class ToolCallNotificationTest {
         if (Build.VERSION.SDK_INT >= 36) {
             val promoted = requireNotNull(task()).flags and Notification.FLAG_PROMOTED_ONGOING != 0
             android.util.Log.i("ToolCallNotificationTest", "api=${Build.VERSION.SDK_INT},eligible=$eligible,requested=${task()?.extras?.getBoolean("android.requestPromotedOngoing")},promoted=$promoted")
+            if (eligible) assertEquals(context.getString(R.string.call_ui), requireNotNull(task()).shortCriticalText)
         }
         instrumentation.runOnMainSync { prefs.liveUpdatesEnabled = false; notifications.refresh() }
         eventually("Disabling opt-in left a promotion request") { task()?.extras?.getBoolean("android.requestPromotedOngoing") == false }
+        prefs.liveUpdatesEnabled = true
+        val display = context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
+        val target = CallTarget().apply { app = context.packageName }
+        val point = JSONObject().put("x", display.right - 1).put("y", display.bottom - 1)
+        val tap = target.summary(context, "phone_tap", point)
+        assertEquals(8, tap.start)
+        assertEquals(R.string.call_tap, target.summary(context, "phone_tap", point.put("durationMs", 499)).action)
+        assertEquals(R.string.call_hold, target.summary(context, "phone_tap", point.put("durationMs", 500)).action)
+        val swipe = target.summary(context, "phone_swipe", JSONObject().put("fromX", display.left).put("fromY", display.top)
+            .put("toX", display.right - 1).put("toY", display.bottom - 1))
+        assertEquals(0, swipe.start)
+        assertEquals(8, swipe.end)
+        instrumentation.runOnMainSync {
+            notifications.finish("live-update-protocol-fixture")
+            notifications.begin("tap", "phone_tap")
+            notifications.finish("tap", CallOutcome.FINISHED, tap)
+            notifications.begin("verify", "phone_ui")
+            notifications.finish("verify")
+        }
+        eventually("The verification read obscured the tap or lost the target app") {
+            val title = task()?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+            title.contains(context.getString(R.string.call_tap)) && title.contains(context.getString(R.string.app_name)) &&
+                title.contains(context.resources.getStringArray(R.array.call_regions)[8])
+        }
+        val completed = requireNotNull(task())
+        assertEquals(eligible, completed.extras.getBoolean("android.requestPromotedOngoing"))
+        assertTrue(completed.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString().contains("phone_ui"))
+        if (Build.VERSION.SDK_INT >= 36 && eligible) {
+            assertTrue(completed.hasPromotableCharacteristics())
+            assertEquals(tap.chip(context), completed.shortCriticalText)
+        }
+        instrumentation.runOnMainSync { prefs.liveUpdatesEnabled = false; notifications.refresh() }
+        eventually("Disabling opt-in left a promotion request on the summary") { task()?.extras?.getBoolean("android.requestPromotedOngoing") == false }
     }
 
     @Test fun settingsEntrypointsTargetTheCorrectChannelAndPromotionPage() {

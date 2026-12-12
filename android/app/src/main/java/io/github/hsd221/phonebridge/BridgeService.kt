@@ -193,6 +193,9 @@ class BridgeService : Service() {
         val args = message.getJSONObject("args")
         var started = false
         val operation = tool in BridgeTools.operations
+        val target = CallTarget()
+        var outcome = CallOutcome.CANCELLED
+        var summary: CallSummary? = null
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val ensure = {
                 coroutineContext.ensureActive()
@@ -204,7 +207,7 @@ class BridgeService : Service() {
                 withTimeout((deadline - System.currentTimeMillis()).coerceAtLeast(1)) {
                     mutex.withLock {
                         ensure(); started = true
-                        JSONObject().put("ok", true).put("data", tools.execute(tool, args, ensure))
+                        JSONObject().put("ok", true).put("data", tools.execute(tool, args, target, ensure))
                     }
                 }
             } catch (failure: ToolFailure) { error(failure.code, failure.message, failure.outcomeUnknown) }
@@ -212,10 +215,17 @@ class BridgeService : Service() {
             catch (_: CancellationException) { error("CANCELLED", getString(R.string.request_cancelled), operation && started) }
             catch (_: SecurityException) { error("PERMISSION_REQUIRED", getString(R.string.android_permission_denied), operation && started) }
             catch (_: Exception) { error("EXECUTION_FAILED", getString(R.string.tool_execution_failed), operation && started) }
+            outcome = CallOutcome.fromResult(result)
             sendResult(webSocket, identity, id, result)
+            if (outcome == CallOutcome.FINISHED) {
+                try { summary = target.summary(this@BridgeService, tool, args) }
+                catch (error: RuntimeException) {
+                    android.util.Log.w("BridgeService", "Tool notification detail unavailable: ${error.javaClass.simpleName}")
+                }
+            }
         }
         jobs[id] = job
-        job.invokeOnCompletion { jobs.remove(id); callNotifications.finish(id) }
+        job.invokeOnCompletion { jobs.remove(id); callNotifications.finish(id, outcome, summary) }
         callNotifications.begin(id, tool)
         job.start()
     }
@@ -224,7 +234,10 @@ class BridgeService : Service() {
     private fun sendResult(webSocket: WebSocket, identity: PhoneIdentity, id: String, result: JSONObject) {
         if (webSocket === socket && connected && prefs.identity == identity) webSocket.send(JSONObject().put("type", "result").put("id", id).put("deviceId", identity.deviceId).put("result", result).toString())
     }
-    private fun cancelRequests(reason: String) { jobs.values.toList().forEach { it.cancel(CancellationException(reason)) } }
+    private fun cancelRequests(reason: String) {
+        callNotifications.clear()
+        jobs.values.toList().forEach { it.cancel(CancellationException(reason)) }
+    }
     private fun notification(): Notification {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         fun pause(action: String, code: Int) = PendingIntent.getService(this, code, Intent(this, BridgeService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)

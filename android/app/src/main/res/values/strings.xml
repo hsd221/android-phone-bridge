@@ -10,7 +10,7 @@
     <string name="scan_pairing_http">此地址使用明文 HTTP。如确需局域网调试，请自行开启“允许局域网 HTTP”。</string>
     <string name="scan_pairing_use">填入配对信息</string>
     <string name="call_display_settings">调用状态提示</string>
-    <string name="call_display_detail">仅在工具调用处理中显示任务状态，全部调用结束后自动移除。可单独关闭连接服务通知，让空闲时通知栏保持干净。</string>
+    <string name="call_display_detail">通知会显示操作、目标应用和大致位置。展开可看最近的调用，最后一次调用结束 5 秒后收起。</string>
     <string name="live_updates_toggle">实时胶囊</string>
     <string name="live_updates_toggle_detail">使用 Android 16 标准实时更新接口，默认关闭；系统版本与通知授权满足条件后可开启。</string>
     <string name="live_updates_system_settings">系统实时更新设置</string>
@@ -22,11 +22,48 @@
     <string name="tool_notification_settings_detail">保持此类别开启，以便在调用期间显示普通通知或请求实时胶囊。</string>
     <string name="connection_channel_description">维持后台连接所需的静默服务通知。可单独关闭此类别，让空闲时通知栏保持干净；请保留工具调用状态类别。</string>
     <string name="tool_call_channel">工具调用状态</string>
-    <string name="tool_call_channel_description">仅在工具调用处理中显示，全部调用结束后自动移除。</string>
+    <string name="tool_call_channel_description">显示当前操作和最近的调用，结束 5 秒后自动收起。</string>
     <string name="tool_call_running">正在调用 %1$s</string>
     <plurals name="tool_call_count"><item quantity="other">%1$d 项调用处理中</item></plurals>
     <string name="tool_call_short">执行中</string>
-    <string name="live_updates_available">条件已满足。开启后仅在工具调用期间请求系统胶囊显示；最终展示由系统决定，通知栏仍保留同一条调用通知。</string>
+    <string name="call_finished">刚刚调用了 %1$s</string>
+    <string name="call_follow_up">刚刚调用了 %1$s，随后%2$s</string>
+    <string name="call_failed">%1$s 调用失败</string>
+    <string name="call_cancelled">%1$s 已取消</string>
+    <string name="call_unknown">%1$s 结果未知</string>
+    <string name="call_short_failed">调用失败</string>
+    <string name="call_short_cancelled">已取消</string>
+    <string name="call_short_unknown">结果未知</string>
+    <string name="call_status">查询状态</string>
+    <string name="call_device">读取设备信息</string>
+    <string name="call_apps">查看应用列表</string>
+    <string name="call_notifications">读取通知</string>
+    <string name="call_clipboard">读取剪贴板</string>
+    <string name="call_set_clipboard">写入剪贴板</string>
+    <string name="call_media">查看媒体列表</string>
+    <string name="call_media_read">读取媒体</string>
+    <string name="call_location">获取定位</string>
+    <string name="call_ui">读取界面</string>
+    <string name="call_screenshot">截图</string>
+    <string name="call_open">打开应用</string>
+    <string name="call_tap">点击</string>
+    <string name="call_hold">长按</string>
+    <string name="call_swipe">滑动</string>
+    <string name="call_input">输入</string>
+    <string name="call_back">返回</string>
+    <string name="call_key">按键</string>
+    <string name="call_home">回到桌面</string>
+    <string name="call_enter">回车</string>
+    <string name="call_tab">切换焦点</string>
+    <string name="call_unlock">解锁</string>
+    <string name="call_lock">锁屏</string>
+    <string name="call_chip_position">%1$s%2$s</string>
+    <string-array name="call_regions">
+        <item>左上</item><item>上方</item><item>右上</item>
+        <item>左侧</item><item>中央</item><item>右侧</item>
+        <item>左下</item><item>下方</item><item>右下</item>
+    </string-array>
+    <string name="live_updates_available">开启后，胶囊会简要显示操作。可展开通知查看详情，胶囊的实际显示由系统决定。</string>
     <string name="live_updates_unsupported">需要 Android 16 或更高版本；当前系统只能使用普通调用通知。</string>
     <string name="live_updates_notifications_disabled">请先允许本应用发送通知，才能启用实时胶囊。</string>
     <string name="live_updates_channel_disabled">请开启工具调用状态通知类别，并将其重要性设为低或更高。</string>

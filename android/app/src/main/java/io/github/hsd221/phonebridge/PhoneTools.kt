@@ -33,10 +33,13 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
     private fun accessibility() = PhoneAccessibilityService.instance ?: throw ToolFailure("ACCESSIBILITY_UNAVAILABLE", text(R.string.err_accessibility_required))
     private fun granted(permission: String) = service.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
     private val shizuku = ShizukuSupport(service)
-    suspend fun execute(tool: String, args: JSONObject, ensure: () -> Unit): JSONObject {
+    suspend fun execute(tool: String, args: JSONObject, ensure: () -> Unit): JSONObject =
+        execute(tool, args, CallTarget(), ensure)
+
+    internal suspend fun execute(tool: String, args: JSONObject, target: CallTarget, ensure: () -> Unit): JSONObject {
         validate(tool, args)
         ensure(); prefs.policy().requireTool(tool)
-        return when (tool) {
+        val data = when (tool) {
             "phone_status" -> status()
             "phone_device_info" -> deviceInfo()
             "phone_apps" -> apps(args.optBoolean("includeSystem", false))
@@ -48,16 +51,18 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
             "phone_unlock" -> LocalUnlocker(service, prefs).unlock(ensure)
             "phone_lock" -> accessibility().lock(ensure)
             "phone_location" -> withTimeout(args.optLong("timeoutMs", 15000)) { location(ensure) }
-            "phone_ui" -> accessibility().readUi(args.optInt("maxNodes", 300))
-            "phone_screenshot" -> accessibility().screenshot(args.optInt("maxDimension", 1080), ensure)
-            "phone_tap" -> tap(args, ensure)
+            "phone_ui" -> accessibility().readUi(args.optInt("maxNodes", 300)).also { target.app = it.optString("packageName") }
+            "phone_screenshot" -> accessibility().screenshot(args.optInt("maxDimension", 1080), ensure) { target.app = it }
+            "phone_tap" -> tap(args, ensure, target)
             "phone_swipe" -> swipe(args, ensure)
-            "phone_input" -> input(args, ensure)
+            "phone_input" -> input(args, ensure, target)
             "phone_back" -> back(args, ensure)
-            "phone_key" -> key(args, ensure)
+            "phone_key" -> key(args, ensure, target)
             "phone_open_app" -> openApp(args.getString("packageName"), ensure)
             else -> throw ToolFailure("UNKNOWN_TOOL", text(R.string.err_unknown_tool))
         }
+        if (args.has("packageName")) target.app = args.getString("packageName")
+        return data
     }
     fun status(): JSONObject {
         val policy = prefs.policy()
@@ -234,9 +239,9 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
         }
     }
 
-    private suspend fun tap(args: JSONObject, ensure: () -> Unit): JSONObject {
+    private suspend fun tap(args: JSONObject, ensure: () -> Unit, target: CallTarget): JSONObject {
         val accessibility = PhoneAccessibilityService.instance
-        if (args.has("nodeId")) return (accessibility ?: throw ToolFailure("ACCESSIBILITY_UNAVAILABLE", text(R.string.err_accessibility_required))).tap(args, ensure)
+        if (args.has("nodeId")) return accessibility().tap(args, ensure) { target.node = it }
         authorizeAdbOrAccessibility(accessibility, "phone_tap", args.getString("packageName"))
         checkDisplayPoint(args.getInt("x"), args.getInt("y"))
         val x = args.getInt("x"); val y = args.getInt("y"); val duration = args.optInt("durationMs", 50)
@@ -252,14 +257,14 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
             ?: (accessibility ?: throw ToolFailure("ACCESSIBILITY_UNAVAILABLE", text(R.string.err_accessibility_required))).swipe(args, ensure)
     }
 
-    private suspend fun input(args: JSONObject, ensure: () -> Unit): JSONObject {
+    private suspend fun input(args: JSONObject, ensure: () -> Unit, target: CallTarget): JSONObject {
         val accessibility = PhoneAccessibilityService.instance
-        if (args.has("nodeId")) return (accessibility ?: throw ToolFailure("ACCESSIBILITY_UNAVAILABLE", text(R.string.err_accessibility_required))).input(args, ensure)
+        fun inputToNode() = accessibility().input(args, ensure) { target.node = it }
+        if (args.has("nodeId")) return inputToNode()
         authorizeAdbOrAccessibility(accessibility, "phone_input", args.getString("packageName"))
         val textValue = args.getString("text")
-        if (textValue.isEmpty() || !textValue.all { it in ' '..'~' }) return (accessibility ?: throw ToolFailure("ACCESSIBILITY_UNAVAILABLE", text(R.string.err_accessibility_required))).input(args, ensure)
-        return shizukuInput(ensure) { it.inputText(args.getString("text")) }
-            ?: (accessibility ?: throw ToolFailure("ACCESSIBILITY_UNAVAILABLE", text(R.string.err_accessibility_required))).input(args, ensure)
+        if (textValue.isEmpty() || !textValue.all { it in ' '..'~' }) return inputToNode()
+        return shizukuInput(ensure) { it.inputText(args.getString("text")) } ?: inputToNode()
     }
 
     private suspend fun back(args: JSONObject, ensure: () -> Unit): JSONObject {
@@ -269,14 +274,14 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
             ?: (accessibility ?: throw ToolFailure("ACCESSIBILITY_UNAVAILABLE", text(R.string.err_accessibility_required))).back(args, ensure)
     }
 
-    private suspend fun key(args: JSONObject, ensure: () -> Unit): JSONObject {
+    private suspend fun key(args: JSONObject, ensure: () -> Unit, target: CallTarget): JSONObject {
         // Global keys must verify the actual foreground and every visible window,
         // including when no expected package was supplied or Shizuku is available.
         val accessibility = accessibility()
         val verify = {
             ensure()
-            accessibility.authorizedRoot("phone_key", args.optString("packageName").takeIf { args.has("packageName") })
-            Unit
+            val root = accessibility.authorizedRoot("phone_key", args.optString("packageName").takeIf { args.has("packageName") })
+            target.app = root.packageName.toString()
         }
         verify()
         val key = args.getString("key")

@@ -1,6 +1,8 @@
 package io.github.hsd221.phonebridge
 
 import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
 import android.app.UiAutomation
 import android.content.Intent
 import android.widget.Button
@@ -157,6 +159,24 @@ class DeviceSmokeTest {
         val nodes = ui.getJSONArray("nodes")
         return (0 until nodes.length()).map(nodes::getJSONObject).first { it.optString(key) == value }
     }
+    private suspend fun awaitTapNotification() {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val regions = context.resources.getStringArray(R.array.call_regions)
+        val deadline = android.os.SystemClock.elapsedRealtime() + 5000
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            val extras = manager.activeNotifications.firstOrNull { it.id == BridgeNotificationChannels.TOOL_CALL_ID }
+                ?.notification?.extras
+            val title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+            if (title.contains(context.getString(R.string.call_tap)) && title.contains("工具桥测试页") && regions.any { it in title }) {
+                assertTrue(extras?.getCharSequence(Notification.EXTRA_TEXT).toString().contains("phone_tap"))
+                assertFalse(extras.toString().contains("bridge smoke"))
+                assertFalse(extras.toString().contains("确认测试"))
+                return
+            }
+            delay(100)
+        }
+        fail("Node tap notification did not identify the action, screen area and demo app")
+    }
     private fun actOnFreshNode(tool: String, key: String, value: String, args: JSONObject) {
         repeat(8) {
             val target = node(awaitUi(), key, value)
@@ -249,6 +269,7 @@ class DeviceSmokeTest {
             ui = awaitUi("bridge smoke")
             val button = node(ui, "text", "确认测试")
             actOnFreshNode("phone_tap", "text", "确认测试", app())
+            awaitTapNotification()
             ui = awaitUi("已确认：bridge smoke")
             assertTrue(ui.toString().contains("已确认：bridge smoke"))
             val image = ok("phone_screenshot", JSONObject().put("maxDimension", 720))

@@ -129,7 +129,7 @@ class PhoneAccessibilityService : AccessibilityService() {
         return node
     }
 
-    suspend fun tap(args: JSONObject, ensure: () -> Unit): JSONObject {
+    suspend fun tap(args: JSONObject, ensure: () -> Unit, onNode: (Rect) -> Unit = {}): JSONObject {
         ensure()
         val root = authorizedRoot("phone_tap", args.getString("packageName"))
         val duration = args.optLong("durationMs", 50)
@@ -138,6 +138,7 @@ class PhoneAccessibilityService : AccessibilityService() {
             val longPress = duration >= 500
             if (longPress && !node.isLongClickable) throw ToolFailure("ACTION_UNAVAILABLE", text(R.string.err_control_not_long_clickable))
             if (!longPress && !node.isClickable) throw ToolFailure("ACTION_UNAVAILABLE", text(R.string.err_control_not_clickable))
+            onNode(Rect().also(node::getBoundsInScreen))
             ensure()
             val accepted = node.performAction(if (longPress) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK)
             invalidate()
@@ -169,12 +170,13 @@ class PhoneAccessibilityService : AccessibilityService() {
         invalidate()
         if (!accepted && continuation.isActive) continuation.resumeWithException(ToolFailure("ACTION_REJECTED", text(R.string.err_gesture_rejected)))
     }
-    fun input(args: JSONObject, ensure: () -> Unit): JSONObject {
+    fun input(args: JSONObject, ensure: () -> Unit, onNode: (Rect) -> Unit = {}): JSONObject {
         ensure()
         val root = authorizedRoot("phone_input", args.getString("packageName"))
         val node = if (args.has("nodeId")) resolveNode(root, args.getString("nodeId")) else root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (node == null || !node.isEditable || node.packageName != root.packageName) throw ToolFailure("ACTION_UNAVAILABLE", text(R.string.err_editable_control_missing))
         if (node.isPassword) throw ToolFailure("ACTION_UNAVAILABLE", text(R.string.err_password_input_unsupported))
+        onNode(Rect().also(node::getBoundsInScreen))
         ensure()
         val accepted = node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, args.getString("text")) })
         invalidate()
@@ -211,8 +213,10 @@ class PhoneAccessibilityService : AccessibilityService() {
         if (!accepted) throw ToolFailure("ACTION_REJECTED", text(R.string.err_key_rejected, key))
         return JSONObject().put("accepted", true).put("key", key).put("path", "accessibility")
     }
-    suspend fun screenshot(maxDimension: Int, ensure: () -> Unit): JSONObject {
-        ensure(); authorizedRoot("phone_screenshot")
+    suspend fun screenshot(maxDimension: Int, ensure: () -> Unit, onApp: (String) -> Unit = {}): JSONObject {
+        ensure()
+        val root = authorizedRoot("phone_screenshot")
+        onApp(root.packageName.toString())
         val epoch = windowEpoch
         return suspendCancellableCoroutine { continuation ->
             takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
