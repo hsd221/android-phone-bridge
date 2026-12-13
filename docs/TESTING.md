@@ -40,7 +40,7 @@ node scripts/smoke-container.mjs phone-bridge:local
 
 单文件冒烟测试把程序复制到没有 `node_modules` 的临时目录，并从子进程 `PATH` 中移除 Node.js，验证初始化防覆盖、启动、配对码续期与重放拒绝、设备凭据散列、重启保留身份、stdio MCP 和撤销。容器测试使用独立名称、临时卷及随机宿主端口，验证非 Root、只读根文件系统、健康检查、配对与删除重建容器后的配置和身份持久化；结束时清理测试容器及卷。它们不使用现有实例的配置或配对身份。
 
-常规 CI 在 Linux x64 与 Windows x64 运行单文件测试，在 Linux x64 运行容器测试。手动 `distribution.yml` 工作流另构建 Linux arm64 程序和 amd64/arm64 OCI 镜像包，通过 Actions artifacts 保存程序、镜像和 `SHA256SUMS`，不会推送镜像仓库或创建 GitHub Release。每个二进制由对应架构 Runner 执行冒烟测试，构建成功不能替代运行验证。
+常规 CI 在 Linux x64 与 Windows x64 运行单文件测试，在 Linux x64 运行容器测试。`distribution.yml` 工作流支持手动触发或在推送 `v*` 标签时运行，另构建 Linux arm64 程序和 amd64/arm64 多架构镜像：将版本镜像推送到 `ghcr.io/hsd221/android-phone-bridge`（仅稳定版标签 `vX.Y.Z` 会同时更新 `:latest`），并将三平台程序、OCI 镜像包及 `SHA256SUMS` 保存到 Actions artifacts，不会自动创建 GitHub Release。每个二进制由对应架构 Runner 执行冒烟测试，构建成功不能替代运行验证。
 
 ### 2. 测试覆盖内容
 - **Bridge 服务端测试**：

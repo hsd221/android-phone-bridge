@@ -1,6 +1,9 @@
 name: Build distributions
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
 permissions:
   contents: read
 jobs:
@@ -29,6 +32,9 @@ jobs:
           path: artifacts/phone-bridge-*
   container:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -36,8 +42,39 @@ jobs:
           node-version: 22
       - run: docker build -t phone-bridge:distribution .
       - run: node scripts/smoke-container.mjs phone-bridge:distribution
+      - name: Resolve GHCR image metadata
+        id: meta
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          IMAGE="ghcr.io/$(printf '%s' '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
+          TAGS="${IMAGE}:${VERSION}"
+          if [ "${{ github.ref_type }}" = "tag" ] && printf '%s' "${{ github.ref_name }}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            TAGS="${TAGS},${IMAGE}:latest"
+          fi
+          {
+            echo "version=${VERSION}"
+            echo "image=${IMAGE}"
+            echo "tags=${TAGS}"
+          } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@v3
       - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push multi-platform image to GHCR
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.meta.outputs.version }}
+            org.opencontainers.image.licenses=Apache-2.0
+          cache-to: type=local,dest=/tmp/buildx-cache,mode=max
       - name: Build multi-platform OCI archive
         uses: docker/build-push-action@v6
         with:
@@ -45,6 +82,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           tags: phone-bridge:distribution
           push: false
+          cache-from: type=local,src=/tmp/buildx-cache
           outputs: type=oci,dest=${{ runner.temp }}/phone-bridge-container.tar
       - uses: actions/upload-artifact@v4
         with:

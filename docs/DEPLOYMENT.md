@@ -43,7 +43,7 @@ docker compose ps
 docker compose exec bridge node /app/dist/cli.js pair
 ```
 
-镜像构建过程包含 Node.js 与依赖，宿主机无需安装 Node.js。当前 Compose 默认从源码构建；如已有与源码匹配的预构建镜像，可设置 `PHONE_BRIDGE_IMAGE`，执行 `docker compose pull` 后使用 `docker compose up -d --no-build`。
+镜像构建过程包含 Node.js 与依赖，宿主机无需安装 Node.js。当前 Compose 默认从源码构建；如使用 GHCR 上与版本匹配的预构建多架构镜像，可在 `.env` 中设置 `PHONE_BRIDGE_IMAGE=ghcr.io/hsd221/android-phone-bridge:<版本>`（正式版可用 `:latest`，预发布版使用对应版本号如 `0.3.1-pre.2`），执行 `docker compose pull` 后使用 `docker compose up -d --no-build`。
 
 默认只把服务发布到宿主机的 `127.0.0.1:8787`，交由宿主机 HTTPS 反向代理访问。容器内监听 `0.0.0.0:8787`，`behindProxy: true` 明确允许这一内部明文连接，手机仍使用 HTTPS/WSS。它不自动提供证书或反向代理。反向代理若也在容器中，应加入同一 Docker 网络并使用 `bridge:8787`，同时保留原始 `Host` 与 WebSocket 升级头。
 

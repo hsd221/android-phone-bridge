@@ -18,7 +18,7 @@
 
 ## 关键技术选型与考量
 
-部署使用同一份 Bridge 代码：Docker 多阶段构建剔除开发依赖，非 Root 进程把配置和身份写入独立数据卷；单文件发行使用 Node.js 22 SEA，把 CLI 和依赖打成 CommonJS 后注入对应平台的 Node 可执行文件。`ws` 可选原生加速模块使用 JavaScript 回退，不从用户磁盘动态加载插件。`scripts/package-binary.mjs` 仅接受本机 Node.js 22，为当前操作系统和架构构建；手动分发工作流覆盖 Linux x64/arm64 和 Windows x64，产物及校验和上传到 Actions，不创建 Release 或推送镜像。
+部署使用同一份 Bridge 代码：Docker 多阶段构建剔除开发依赖，非 Root 进程把配置和身份写入独立数据卷；单文件发行使用 Node.js 22 SEA，把 CLI 和依赖打成 CommonJS 后注入对应平台的 Node 可执行文件。`ws` 可选原生加速模块使用 JavaScript 回退，不从用户磁盘动态加载插件。`scripts/package-binary.mjs` 仅接受本机 Node.js 22，为当前操作系统和架构构建；分发工作流（手动触发或推送 `v*` 标签）覆盖 Linux x64/arm64 和 Windows x64，将产物及校验和上传到 Actions，并推送多架构容器镜像到 `ghcr.io/hsd221/android-phone-bridge`（不自动创建 Release）。
 
 `QrScannerActivity` 使用 Camera2 的预览及 YUV 图像流，仅把亮度平面交给 ZXing `QRCodeReader`。解码限制频率，退出或后台时关闭相机会话，不引入模型或相机框架。二维码经 `PairingPayload` 验证后，由 `MainActivity` 显示地址确认并复用手动配对流程。
 
