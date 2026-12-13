@@ -435,6 +435,9 @@ Go back and reopen this page.</string>
     <string name="err_control_owner_unknown">Could not identify the owner of this control</string>
     <string name="err_ui_changed">The screen changed while it was being read. Read it again.</string>
     <string name="err_controls_changed">The screen changed. Read the controls again.</string>
+    <string name="err_target_ambiguous">Multiple controls matched. Read the screen and select one by ID.</string>
+    <string name="err_target_truncated">The screen could not be fully checked. Read the screen and select a control by ID.</string>
+    <string name="err_target_missing">No matching control was found. Check the screen and target name.</string>
     <string name="err_control_id_invalid">The control ID is no longer valid. Read the screen again.</string>
     <string name="err_control_disappeared">The control is no longer available</string>
     <string name="err_control_unavailable">The control is no longer available</string>

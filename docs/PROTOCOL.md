@@ -150,11 +150,11 @@ Bridge 将来自 MCP 的工具调用封装为 JSON 请求包发送给手机端�
 
 - `phone_status`：查询设备连接状态、Android 系统版本、两级暂停标志、逐工具权限、按应用授权清单及 Shizuku 运行状态。`tools` 是以 `phone_*` 为键的逐项授权结果；`capabilities` 作为旧客户端兼容字段保留。`appVersion` 与 `appVersionCode` 标识手机 APK 版本，便于确认升级；`screen` 包含亮屏、键盘锁、设备锁与首解状态；`unlock` 包含独立授权、是否配置本地凭据、是否阻止重试及固定的最近尝试状态，不包含凭据、节点或屏幕内容。
 - `phone_device_info`：返回型号、Android 版本、安全补丁、电量、充电状态、屏幕尺寸、密度、语言与时区。
-- `phone_apps`：列出可启动应用及版本；`includeSystem` 为 `true` 时包含系统应用。仅返回系统可见的启动入口，不读取应用私有数据。
+- `phone_apps`：列出可启动应用及版本；`includeSystem` 为 `true` 时包含系统应用。仅返回系统可见的启动入口，不读取应用私有数据。可用 `query` 按名称或包名做不区分大小写的子串搜索。传入 `query`、`offset`、`limit` 或 `compact: true` 时分页，`offset` 为 0–100000，`limit` 为 1–200，默认每页 50 项。按名称、包名排序，`count` 表示本页数量，`total` 表示命中总数。有下一页时将 `nextOffset` 传给下次的 `offset`，保持其他参数相同。
 - `phone_notifications`：读取活动通知标题和正文摘要。必须启用通知访问服务，并且通知所属应用已开放读取权限。
 - `phone_clipboard`：空参数 `{}`，要求设备未锁屏并开放该工具。用户启用并授权非 Root Shizuku 时，优先使用 shell UID 2000 的受限服务读取本用户剪贴板，否则尝试原生 Android API。读到剪贴板时返回 `available: true`、`hasText`、`text`、`label`、`truncated`、`path`（`android` 或 `shizuku`）及 `capturedAt`。只取首项已有文本，最多 10000 个 UTF-16 字符，标签最多 200 个字符；非文本内容返回 `hasText: false, text: null`，不读取 URI 或 Intent 所指向的内容。两条路径均返回空值时报 `CLIPBOARD_UNAVAILABLE`，不能将 Android 的空返回解释为“剪贴板没有内容”，因为后台拒绝读取也返回空值。
 - `phone_set_clipboard`：替换文本剪贴板，受独立工具和操作授权控制；Android 可能显示正常的剪贴板隐私提示。
-- `phone_media`：按 `images`、`videos` 或 `all` 列出共享媒体元数据；必须授予对应 Android 媒体读取权限，不返回媒体内容。
+- `phone_media`：按 `images`、`videos` 或 `all` 列出共享媒体元数据，`all` 合并两类后按添加时间从新到旧取前 `limit` 项；必须授予对应 Android 媒体读取权限，不返回媒体内容。
 - `phone_media_read`：参数 `{uri, maxBytes?}`。只接受 `phone_media` 所用的规范条目 URI：`content://media/external/images/media/<id>` 或 `content://media/external/video/media/<id>`；`id` 为无前导零的正 64 位有符号整数，不接受其他 provider、卷名、查询参数、片段或转义路径。需要独立工具授权及对应 Android 图片或视频权限；旧媒体列表或能力组授权不能自动开启内容读取。`maxBytes` 为 1–4194304 的整数，默认 1048576。先按元数据拒绝超限，再在流读取时限制实际字节数；超限报错，不返回截断内容。MIME 必须是与集合相符的 `image/*` 或 `video/*`。成功返回 `{uri, mimeType, name, sizeBytes, base64, capturedAt}`，`sizeBytes` 是实际读取长度，`name` 最多 200 字符或为 `null`。MCP 把 PNG、JPEG、WebP、GIF 转为图像内容，其他图片及视频转为含 `uri`、`mimeType`、`blob` 的嵌入资源，并附不含 Base64 的文本元数据。此工具属于读取请求，暂停操作不阻止读取；暂停全部、撤销授权或取消请求会停止返回内容。
 - `phone_unlock`：空参数 `{}`，唤醒并使用手机本地配置请求解锁。需要 `phone_unlock` 工具授权及独立解锁授权，受两级暂停控制。开启全部工具不会开启此授权。PIN、密码与图案不属于协议字段，任何额外参数都会被拒绝。成功返回 `unlocked: true`、`path` 与屏幕状态；`path` 区分 `already_unlocked`、`system`、`local_credential` 和 `shizuku`。Shizuku 未连接或输入前不可用时可回退无障碍，已开始凭据输入则不切换路径重试；需要人工或系统不支持时明确返回错误，不能盲目重试。
 - `phone_lock`：仅接受空参数 `{}`，通过无障碍 `GLOBAL_ACTION_LOCK_SCREEN` 请求锁屏。工具开关默认关闭，不继承旧操作能力组的授权；受两级暂停控制，不依赖解锁授权或本地凭据。未锁屏时校验实际前台及所有可见窗口的操作授权，桥接设置仍不可远程操作。系统不提供该动作返回 `ACTION_UNAVAILABLE`，系统拒绝派发返回 `ACTION_REJECTED`，无障碍未开启返回 `ACCESSIBILITY_UNAVAILABLE`。正常返回 `accepted: true, alreadyLocked: false, path: "accessibility"`，只确认请求已接受，须另用 `phone_status.screen` 观察实际锁定与亮屏状态；已处于键盘锁时返回 `accepted: true, alreadyLocked: true, path: "none"`，仍检查工具授权和暂停状态，不唤醒或再次派发。它属于操作类请求，断线或结果不明时不得重放。
@@ -162,12 +162,32 @@ Bridge 将来自 MCP 的工具调用封装为 JSON 请求包发送给手机端�
 - `phone_ui`：获取当前可见窗口的无障碍节点树与文本内容。不可见父容器不会截断其可见后代；返回节点包含 `clickable` 和 `longClickable`，隐藏节点不进入结果。遍历仍受节点与访问数量上限约束，并校验窗口和可见控件的所属应用授权。
 - `phone_screenshot`：获取屏幕截屏（返回图片 Base64 与物理分辨率元数据）。
 - `phone_open_app`：启动指定包名的应用。
-- `phone_tap`：指定最新 UI 的 `nodeId` 或屏幕物理坐标 `x`、`y`（两者互斥），可选 `durationMs` 为 50–2000 毫秒，默认 50。坐标模式按持续时间派发手势，ADB 路径用同点滑动实现长按；节点模式在持续时间至少 500 毫秒时请求 `ACTION_LONG_CLICK`，其余请求 `ACTION_CLICK`。节点动作由应用处理，不保证精确持续时间；不支持对应动作的节点返回 `ACTION_UNAVAILABLE`。
+- `phone_tap`：指定最新 UI 的 `nodeId`、精确目标 `target` 或屏幕物理坐标 `x`、`y`（三选一），可选 `durationMs` 为 50–2000 毫秒，默认 50。坐标模式按持续时间派发手势，ADB 路径用同点滑动实现长按；节点模式在持续时间至少 500 毫秒时请求 `ACTION_LONG_CLICK`，其余请求 `ACTION_CLICK`。节点动作由应用处理，不保证精确持续时间；不支持对应动作的节点返回 `ACTION_UNAVAILABLE`。
 - `phone_swipe`：指定起始与终点坐标模拟滑动。
 - `phone_gesture`：必填 `packageName` 与 `path`，可选第二根手指的同步轨迹 `secondPath`。每条轨迹包含 2–16 个 `[x,y]` 物理像素点，必须移动，两指起点须不同。先原地按住 `holdMs`（0–2000，默认 0 毫秒），再用 `durationMs`（100–3000，默认 400 毫秒）沿轨迹移动并抬起。例如 `{"packageName":"com.example.app","path":[[80,250],[80,400],[250,400]],"holdMs":650}`。需独立工具授权与无障碍服务。开始和续接前均检查前台、可见窗口操作权限及全部坐标。长按后取消或复核失败只尝试原地抬起，结果未知时不得重试。
-- `phone_input`：向当前聚焦的文本框输入字符。
+- `phone_input`：向 `nodeId` 或 `target` 指定的可编辑控件输入字符。省略两者时使用当前焦点，不自动提交。
 - `phone_back`：触发系统物理返回键。
 - `phone_key`：`key` 仅允许 `HOME`、`BACK`、`ENTER`、`TAB`；可选 `packageName` 用于断言预期前台应用。省略包名时按实际前台执行，适合已授权的系统弹窗，不受原应用包名变化影响。所有可见窗口仍须获得操作授权，锁屏和桥接设置仍不可操作，并且必须启用无障碍服务以核验窗口。Shizuku 可用时发送固定按键；无障碍回退使用全局 Home/Back、非密码可编辑焦点的 IME Enter、或向前移动输入焦点，缺少适用焦点时明确拒绝。ENTER 可能提交表单；调用后重新观察 UI。
+
+### 3. 精简返回与控件定位
+
+单次调用不传新参数仍返回完整数据。以下工具可传 `compact: true` 减少上下文占用。
+
+| 工具 | 精简结果 |
+| --- | --- |
+| `phone_status` | 连接状态、暂停标志和 `screen`。离线时只有 `connected: false`。查询授权和 Bridge 工具清单请用完整模式。 |
+| `phone_apps` | 每项保留 `label`、`packageName`，停用时额外返回 `enabled: false`，不查版本。 |
+| `phone_notifications` | 保留通知所属包名、时间、标题和正文摘要。 |
+| `phone_media` | 省略目录和集合类型，保留 `uri`、名称、MIME、大小和添加时间。 |
+| `phone_ui` | 使用较短的快照编号，控件省略与根相同的包名、空标签、重复描述和默认布尔值。缺省 `enabled` 表示启用，其他布尔属性缺省表示否。`nodeId` 可原样传给点击和输入。 |
+
+`phone_ui` 的 `query` 按文字、描述或完整资源 ID 做不区分大小写的子串搜索。`actionableOnly: true` 仅保留已启用且能点击、长按、编辑或滚动的控件。`maxNodes` 限制命中数，遍历仍最多访问 2000 个节点，每个父节点最多检查 500 个子节点。结果不完整时 `truncated: true`。每次读取都会使旧节点编号失效。
+
+`phone_tap` 和 `phone_input` 的 `target` 区分大小写，须与控件文字、描述或完整资源 ID 完全相同。此模式需要 `phone_ui` 和对应操作授权，同时核验应用读取及操作权限。仅匹配预期前台应用中已启用、非密码、支持该动作的控件。完成匹配后重新核对控件，不会改用坐标或焦点重试。多个匹配或无法完整检查时拒绝操作。
+
+`query`、`target` 为 1–200 个字符，不能全为空白。读屏带 `query`、点击或输入带 `target` 时可用 `waitMs`（0–5000，默认 0 毫秒）等待界面出现。只重复观察，不重复动作。普通查询无匹配返回空列表，显式等待超时或精确目标不存在返回 `UI_NOT_FOUND`。
+
+### 4. 执行路径与状态
 
 坐标点击与长按、滑动、无节点文本输入、返回和通用按键会先使用受限的 ADB 等效输入通道（非 Root Shizuku shell UID 2000）；通道在动作开始前不可用时才回退到无障碍。节点操作、无法安全编码的多行输入和已开始但结果不明的动作不会换路重放。`phone_status.permissions` 与设置页显示 `adbInput`、`notificationAccess`、`mediaImages` 和 `mediaVideos` 的实际状态。
 
@@ -258,6 +278,9 @@ Bridge 可主动发送取消消息：
 | `CAPABILITY_DENIED` | 请求对应的工具权限（如 `phone_location`、`phone_screenshot`）未开启。 |
 | `APP_DENIED` | 目标应用包名未加入用户的读取或操作白名单。 |
 | `APP_CHANGED` | 预期操作的前台应用在动作触发瞬间发生了切换。 |
+| `UI_NOT_FOUND` | 没有找到精确目标，或等待界面匹配超时。 |
+| `AMBIGUOUS_TARGET` | 存在多个匹配目标，请读取当前界面并指定节点编号。 |
+| `UI_TRUNCATED` | 无法验证目标唯一性，请读取当前界面并指定节点编号。 |
 | `STALE_NODE` | 目标 `nodeId` 已失效，UI 树已发生变化。 |
 | `PERMISSION_REQUIRED` | 缺少对应的 Android 系统权限（如普通定位权限未授予）。 |
 | `BACKGROUND_LOCATION_REQUIRED`| 缺少系统“始终允许”后台定位权限。 |

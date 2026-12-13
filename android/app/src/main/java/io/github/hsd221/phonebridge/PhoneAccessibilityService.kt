@@ -86,56 +86,79 @@ class PhoneAccessibilityService : AccessibilityService() {
         return JSONObject().put("accepted", true).put("alreadyLocked", false).put("path", "accessibility")
     }
 
-    fun readUi(maxNodes: Int): JSONObject {
-        val root = authorizedRoot("phone_ui")
+    fun readUi(maxNodes: Int): JSONObject = readUi(UiQuery(JSONObject().put("maxNodes", maxNodes)))
+
+    internal suspend fun queryUi(query: UiQuery, ensure: () -> Unit): JSONObject =
+        query.await(ensure) { readUi(query) }
+
+    private fun readUi(query: UiQuery): JSONObject {
+        val root = authorizedRoot("phone_ui", query.expectedPackage)
         val epoch = uiEpoch
-        val snapshot = UUID.randomUUID().toString()
+        val nonce = UUID.randomUUID()
+        val snapshot = if (query.compact) nonce.leastSignificantBits.toULong().toString(36) else nonce.toString()
         paths.clear()
         val nodes = JSONArray()
         val queue = ArrayDeque<Pair<AccessibilityNodeInfo, List<Int>>>()
         queue.add(root to emptyList())
         var visited = 0
-        while (queue.isNotEmpty() && nodes.length() < maxNodes && visited < 2000) {
+        var incomplete = false
+        while (queue.isNotEmpty() && nodes.length() < query.maxNodes && visited < 2000) {
             val (node, path) = queue.removeFirst()
             visited++
             // Hidden layout containers can still own visible descendants.
-            for (index in 0 until node.childCount.coerceAtMost(500)) node.getChild(index)?.let { queue.add(it to (path + index)) }
+            val children = minOf(node.childCount, 500, 2000 - visited - queue.size)
+            if (children < node.childCount) incomplete = true
+            for (index in 0 until children) {
+                val child = node.getChild(index)
+                if (child == null) incomplete = true else queue.add(child to (path + index))
+            }
             if (!node.isVisibleToUser) continue
             val owner = node.packageName?.toString() ?: throw ToolFailure("UI_UNAVAILABLE", text(R.string.err_control_owner_unknown))
             authorizePackage(owner, false, text(R.string.err_control_context, root.packageName ?: ""))
-            val bounds = Rect().also(node::getBoundsInScreen)
-            val id = "$snapshot:${nodes.length()}"
-            paths[id] = path
-            nodes.put(JSONObject().put("nodeId", id).put("packageName", owner)
+            val row = JSONObject().put("packageName", owner)
                 .put("className", node.className?.toString()).put("viewId", node.viewIdResourceName)
                 .put("text", if (node.isPassword) "[redacted]" else node.text?.take(2000)?.toString())
                 .put("description", if (node.isPassword) "[redacted]" else node.contentDescription?.take(2000)?.toString())
                 .put("password", node.isPassword).put("clickable", node.isClickable).put("longClickable", node.isLongClickable).put("editable", node.isEditable)
                 .put("enabled", node.isEnabled).put("focused", node.isFocused).put("scrollable", node.isScrollable)
-                .put("bounds", JSONArray(listOf(bounds.left, bounds.top, bounds.right, bounds.bottom))))
+            if (!query.matches(row)) continue
+            val bounds = Rect().also(node::getBoundsInScreen)
+            val id = "$snapshot:${nodes.length()}"
+            paths[id] = path
+            row.put("nodeId", id).put("bounds", JSONArray(listOf(bounds.left, bounds.top, bounds.right, bounds.bottom)))
+            nodes.put(query.project(row, root.packageName.toString()))
         }
         if (epoch != uiEpoch) throw ToolFailure("UI_CHANGED", text(R.string.err_ui_changed))
         snapshotEpoch = epoch
         snapshotWindow = root.windowId
         return JSONObject().put("packageName", root.packageName).put("snapshotId", snapshot)
-            .put("capturedAt", System.currentTimeMillis()).put("nodes", nodes).put("truncated", queue.isNotEmpty())
+            .put("capturedAt", System.currentTimeMillis()).put("nodes", nodes).put("truncated", incomplete || queue.isNotEmpty())
     }
 
-    private fun resolveNode(root: AccessibilityNodeInfo, nodeId: String): AccessibilityNodeInfo {
+    private suspend fun targetId(tool: String, args: JSONObject, ensure: () -> Unit): String? {
+        if (!args.has("target")) return args.opt("nodeId") as? String
+        return queryUi(UiQuery(args, tool), ensure).getJSONArray("nodes").getJSONObject(0).getString("nodeId")
+    }
+
+    private fun resolveNode(root: AccessibilityNodeInfo, nodeId: String, target: String?): AccessibilityNodeInfo {
         if (snapshotEpoch != uiEpoch || snapshotWindow != root.windowId) throw ToolFailure("STALE_NODE", text(R.string.err_controls_changed))
         val path = paths[nodeId] ?: throw ToolFailure("STALE_NODE", text(R.string.err_control_id_invalid))
         var node = root
         for (index in path) node = node.getChild(index) ?: throw ToolFailure("STALE_NODE", text(R.string.err_control_disappeared))
         if (!node.refresh() || !node.isVisibleToUser || !node.isEnabled || node.packageName != root.packageName) throw ToolFailure("STALE_NODE", text(R.string.err_control_unavailable))
+        if (target != null && (node.isPassword || target !in listOf(node.text?.toString(), node.contentDescription?.toString(), node.viewIdResourceName))) {
+            throw ToolFailure("STALE_NODE", text(R.string.err_controls_changed))
+        }
         return node
     }
 
     suspend fun tap(args: JSONObject, ensure: () -> Unit, onNode: (Rect) -> Unit = {}): JSONObject {
+        val nodeId = targetId("phone_tap", args, ensure)
         ensure()
         val root = authorizedRoot("phone_tap", args.getString("packageName"))
         val duration = args.optLong("durationMs", 50)
-        if (args.has("nodeId")) {
-            val node = resolveNode(root, args.getString("nodeId"))
+        if (nodeId != null) {
+            val node = resolveNode(root, nodeId, args.opt("target") as? String)
             val longPress = duration >= 500
             if (longPress && !node.isLongClickable) throw ToolFailure("ACTION_UNAVAILABLE", text(R.string.err_control_not_long_clickable))
             if (!longPress && !node.isClickable) throw ToolFailure("ACTION_UNAVAILABLE", text(R.string.err_control_not_clickable))
@@ -217,10 +240,11 @@ class PhoneAccessibilityService : AccessibilityService() {
         invalidate()
         if (!accepted && continuation.isActive) continuation.resumeWithException(ToolFailure("ACTION_REJECTED", text(R.string.err_gesture_rejected)))
     }
-    fun input(args: JSONObject, ensure: () -> Unit, onNode: (Rect) -> Unit = {}): JSONObject {
+    suspend fun input(args: JSONObject, ensure: () -> Unit, onNode: (Rect) -> Unit = {}): JSONObject {
+        val nodeId = targetId("phone_input", args, ensure)
         ensure()
         val root = authorizedRoot("phone_input", args.getString("packageName"))
-        val node = if (args.has("nodeId")) resolveNode(root, args.getString("nodeId")) else root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        val node = if (nodeId != null) resolveNode(root, nodeId, args.opt("target") as? String) else root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
         if (node == null || !node.isEditable || node.packageName != root.packageName) throw ToolFailure("ACTION_UNAVAILABLE", text(R.string.err_editable_control_missing))
         if (node.isPassword) throw ToolFailure("ACTION_UNAVAILABLE", text(R.string.err_password_input_unsupported))
         onNode(Rect().also(node::getBoundsInScreen))

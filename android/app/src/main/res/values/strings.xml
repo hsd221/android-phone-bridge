@@ -432,6 +432,9 @@
     <string name="err_control_owner_unknown">控件归属不明</string>
     <string name="err_ui_changed">读取期间界面变化，请重新读取</string>
     <string name="err_controls_changed">界面已变化，请重新读取控件</string>
+    <string name="err_target_ambiguous">找到多个匹配控件，请读取界面并用控件 ID 指定一个。</string>
+    <string name="err_target_truncated">无法检查完整界面，请读取界面并指定控件 ID。</string>
+    <string name="err_target_missing">未找到匹配控件，请确认当前页面和目标名称。</string>
     <string name="err_control_id_invalid">控件 ID 已失效，请重新读取</string>
     <string name="err_control_disappeared">控件已消失</string>
     <string name="err_control_unavailable">控件不再可用</string>

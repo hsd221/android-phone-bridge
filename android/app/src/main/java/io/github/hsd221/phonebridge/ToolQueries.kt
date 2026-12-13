@@ -1,0 +1,112 @@
+package io.github.hsd221.phonebridge
+
+import kotlinx.coroutines.delay
+import org.json.JSONArray
+import org.json.JSONObject
+
+internal data class LaunchableApp(val packageName: String, val label: String, val enabled: Boolean, val system: Boolean)
+
+/** 只为本页需要展示版本的应用读取版本信息。 */
+internal fun appPage(
+    args: JSONObject,
+    apps: Sequence<LaunchableApp>,
+    launchable: (String) -> Boolean,
+    version: (String) -> Pair<String?, Long>?,
+): JSONObject {
+    val query = args.optString("query")
+    val compact = args.optBoolean("compact")
+    val system = args.optBoolean("includeSystem")
+    val offset = args.optInt("offset", 0)
+    val paged = compact || args.has("query") || args.has("limit") || args.has("offset")
+    val limit = args.optInt("limit", if (paged) 50 else Int.MAX_VALUE)
+    val matches = apps.filter { system || !it.system }
+        .filter { it.label.contains(query, ignoreCase = true) || it.packageName.contains(query, ignoreCase = true) }
+        .filter { launchable(it.packageName) }
+        .sortedWith(compareBy<LaunchableApp> { it.label.lowercase() }.thenBy { it.packageName }).toList()
+    val items = JSONArray()
+    for (app in matches.asSequence().drop(offset).take(limit)) {
+        val row = JSONObject().put("packageName", app.packageName).put("label", app.label)
+        if (!compact || !app.enabled) row.put("enabled", app.enabled)
+        if (!compact) {
+            val info = version(app.packageName)
+            row.put("system", app.system).put("launchable", true)
+                .put("versionName", info?.first ?: JSONObject.NULL).put("versionCode", info?.second ?: JSONObject.NULL)
+        }
+        items.put(row)
+    }
+    val result = JSONObject().put("apps", items).put("count", items.length()).put("includeSystem", system)
+    if (paged) {
+        result.put("total", matches.size)
+        if (offset + items.length() < matches.size) result.put("nextOffset", offset + items.length())
+    }
+    return result
+}
+
+internal fun recentMedia(items: List<JSONObject>, kind: String, limit: Int, compact: Boolean): JSONObject {
+    val page = items.sortedByDescending { it.getLong("dateAdded") }.take(limit)
+    if (compact) page.forEach { it.remove("relativePath"); it.remove("type") }
+    return JSONObject().put("items", JSONArray(page)).put("count", page.size).put("kind", kind)
+}
+
+private val labels = listOf("text", "description", "viewId")
+private val actions = listOf("clickable", "longClickable", "editable", "scrollable")
+private val defaultFalse = actions + listOf("focused", "password")
+
+/** 精确定位和模糊读屏共用遍历与授权检查。只在唯一、完整的精确匹配上执行动作。 */
+internal class UiQuery(val args: JSONObject, tool: String = "phone_ui") {
+    val target = args.opt("target") as? String
+    val expectedPackage = args.opt("packageName") as? String
+    val compact = args.optBoolean("compact")
+    val maxNodes = if (target != null) 2 else args.optInt("maxNodes", 300)
+    private val query = args.opt("query") as? String
+    private val action = when {
+        tool == "phone_input" -> "editable"
+        args.optInt("durationMs") >= 500 -> "longClickable"
+        else -> "clickable"
+    }
+
+    fun matches(node: JSONObject): Boolean {
+        if (target != null) {
+            return node.optString("packageName") == expectedPackage && node.optBoolean("enabled") &&
+                node.optBoolean(action) && !node.optBoolean("password") && labels.any { node.opt(it) == target }
+        }
+        if (args.optBoolean("actionableOnly") && (!node.optBoolean("enabled") || actions.none { node.optBoolean(it) })) return false
+        return query == null || (!node.optBoolean("password") && labels.any {
+            (node.opt(it) as? String)?.contains(query, ignoreCase = true) == true
+        })
+    }
+
+    fun project(node: JSONObject, rootPackage: String): JSONObject {
+        if (!compact) return node
+        if (node.optString("packageName") == rootPackage) node.remove("packageName")
+        if (node.optBoolean("enabled")) node.remove("enabled")
+        for (key in defaultFalse) if (!node.optBoolean(key)) node.remove(key)
+        for (key in labels) if (node.isNull(key) || node.optString(key).isEmpty()) node.remove(key)
+        if (node.opt("description") == node.opt("text")) node.remove("description")
+        return node
+    }
+
+    suspend fun await(ensure: () -> Unit, read: () -> JSONObject): JSONObject {
+        val waitMs = args.optLong("waitMs", 0)
+        val start = System.nanoTime()
+        while (true) {
+            ensure()
+            val snapshot = try { read() } catch (failure: ToolFailure) {
+                // 等待启动或界面切换时只重读，不重试操作，也不忽略授权失败。
+                if (waitMs == 0L || failure.code !in setOf("APP_CHANGED", "UI_CHANGED", "UI_UNAVAILABLE")) throw failure
+                null
+            }
+            if (snapshot != null) {
+                val count = snapshot.getJSONArray("nodes").length()
+                if (target != null) {
+                    if (count > 1) throw ToolFailure("AMBIGUOUS_TARGET", text(R.string.err_target_ambiguous))
+                    if (snapshot.optBoolean("truncated")) throw ToolFailure("UI_TRUNCATED", text(R.string.err_target_truncated))
+                }
+                if (count > 0 || (target == null && waitMs == 0L)) return snapshot
+            }
+            val remaining = waitMs - (System.nanoTime() - start) / 1_000_000
+            if (remaining <= 0) throw ToolFailure("UI_NOT_FOUND", text(R.string.err_target_missing))
+            delay(minOf(150, remaining))
+        }
+    }
+}

@@ -64,6 +64,7 @@ test('one-time pairing survives restart, separates identities, and revokes an ac
     const offline = await f.call('phone_status');
     assert.equal(offline.ok, true);
     assert.equal(offline.data.connected, false);
+    assert.deepEqual(await f.call('phone_status', { compact: true }), { ok: true, data: { connected: false } });
   } finally { await f.close(); }
 });
 

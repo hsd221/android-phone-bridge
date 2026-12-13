@@ -10,27 +10,21 @@ internal data class TouchPoint(val x: Int, val y: Int)
 internal data class TouchGesture(val paths: List<List<TouchPoint>>, val holdMs: Long, val durationMs: Long) {
     companion object {
         fun parse(args: JSONObject): TouchGesture {
-            fun invalid(key: String): Nothing = throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_argument_invalid, key))
-            fun number(key: String, value: Any?, range: IntRange): Int {
-                if (value !is Number || value.toDouble() % 1.0 != 0.0 ||
-                    value.toLong() !in range.first.toLong()..range.last.toLong()) invalid(key)
-                return value.toInt()
-            }
             fun path(key: String): List<TouchPoint> {
-                val array = args.optJSONArray(key) ?: invalid(key)
-                if (array.length() !in 2..16) invalid(key)
+                val array = args.optJSONArray(key) ?: invalidArgument(key)
+                if (array.length() !in 2..16) invalidArgument(key)
                 val points = List(array.length()) { i ->
-                    val pair = array.optJSONArray(i) ?: invalid(key)
-                    if (pair.length() != 2) invalid(key)
-                    TouchPoint(number(key, pair.opt(0), 0..16384), number(key, pair.opt(1), 0..16384))
+                    val pair = array.optJSONArray(i) ?: invalidArgument(key)
+                    if (pair.length() != 2) invalidArgument(key)
+                    TouchPoint(boundedInt(key, pair.opt(0), 0..16384), boundedInt(key, pair.opt(1), 0..16384))
                 }
-                if (points.all { it == points.first() }) invalid(key)
+                if (points.all { it == points.first() }) invalidArgument(key)
                 return points
             }
             val paths = listOfNotNull(path("path"), if (args.has("secondPath")) path("secondPath") else null)
-            if (paths.size == 2 && paths.first().first() == paths.last().first()) invalid("secondPath")
-            return TouchGesture(paths, number("holdMs", args.opt("holdMs") ?: 0, 0..2000).toLong(),
-                number("durationMs", args.opt("durationMs") ?: 400, 100..3000).toLong())
+            if (paths.size == 2 && paths.first().first() == paths.last().first()) invalidArgument("secondPath")
+            return TouchGesture(paths, boundedInt("holdMs", args.opt("holdMs") ?: 0, 0..2000).toLong(),
+                boundedInt("durationMs", args.opt("durationMs") ?: 400, 100..3000).toLong())
         }
     }
 }

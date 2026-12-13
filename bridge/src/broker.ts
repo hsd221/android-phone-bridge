@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import { z } from 'zod';
-import { bridgeInfo, failure, isOperation, resultSchema, toolInputs, type ToolName, type ToolResult } from './protocol.js';
+import { bridgeInfo, failure, invalidArguments, isOperation, resultSchema, toolInputs, type ToolName, type ToolResult } from './protocol.js';
 
-type Pending = { socket: WebSocket; tool: ToolName; resolve: (result: ToolResult) => void; timer: NodeJS.Timeout; cleanup: () => void };
+type Pending = { socket: WebSocket; tool: ToolName; fullStatus: boolean; resolve: (result: ToolResult) => void; timer: NodeJS.Timeout; cleanup: () => void };
 export class PhoneBroker {
   private socket: WebSocket | undefined;
   private deviceId: string | undefined;
@@ -42,10 +42,11 @@ export class PhoneBroker {
   }
   async call(tool: ToolName, args: unknown, signal?: AbortSignal): Promise<ToolResult> {
     const parsed = toolInputs[tool].safeParse(args);
-    if (!parsed.success) return failure('INVALID_ARGUMENT', parsed.error.issues.map(i => i.message).join('; '));
+    if (!parsed.success) return invalidArguments(parsed.error);
+    const fullStatus = tool === 'phone_status' && !('compact' in parsed.data && parsed.data.compact);
     const socket = this.socket;
     if (!this.online || !socket || !this.deviceId) return tool === 'phone_status'
-      ? { ok: true, data: { connected: false, bridge: bridgeInfo() } }
+      ? { ok: true, data: { connected: false, ...(fullStatus ? { bridge: bridgeInfo() } : {}) } }
       : failure('PHONE_OFFLINE', 'The paired phone is not connected');
     if (signal?.aborted) return failure('CANCELLED', 'Harness cancelled the request');
     if (this.pending.size >= 8) return failure('BUSY', 'Phone request queue is full');
@@ -60,7 +61,7 @@ export class PhoneBroker {
         if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'cancel', id }));
         this.finish(id, failure('TIMEOUT', 'Phone did not finish before the deadline; do not automatically retry actions', isOperation(tool)));
       }, this.timeoutMs);
-      this.pending.set(id, { socket, tool, resolve, timer, cleanup: () => signal?.removeEventListener('abort', cancel) });
+      this.pending.set(id, { socket, tool, fullStatus, resolve, timer, cleanup: () => signal?.removeEventListener('abort', cancel) });
       signal?.addEventListener('abort', cancel, { once: true });
       socket.send(JSON.stringify({ type: 'request', protocol: 1, deviceId: this.deviceId, id, issuedAt,
         expiresAt: issuedAt + this.timeoutMs, tool, args: parsed.data }), error => {
@@ -81,7 +82,7 @@ export class PhoneBroker {
     clearTimeout(pending.timer);
     pending.cleanup();
     this.pending.delete(id);
-    pending.resolve(pending.tool === 'phone_status' && result.ok && result.data !== null && typeof result.data === 'object'
+    pending.resolve(pending.fullStatus && result.ok && result.data !== null && typeof result.data === 'object'
       ? { ok: true, data: { ...result.data, bridge: bridgeInfo() } } : result);
   }
 }

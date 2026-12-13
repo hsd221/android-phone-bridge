@@ -1,0 +1,155 @@
+package io.github.hsd221.phonebridge
+
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+
+class ToolQueriesTest {
+    private val app = "com.example.app"
+    private fun node() = JSONObject().put("nodeId", "snapshot:5").put("packageName", app)
+        .put("className", "android.widget.Button").put("text", "Continue").put("description", "Continue")
+        .put("viewId", "$app:id/next").put("bounds", JSONArray("[1,2,30,40]"))
+        .put("enabled", true).put("clickable", true).put("longClickable", false).put("editable", false)
+        .put("scrollable", false).put("focused", false).put("password", false)
+
+    @Test fun phoneValidatesFiltersAndRejectsMixedSelectors() {
+        val valid = JSONObject().put("packageName", app).put("target", "Continue").put("waitMs", 1500)
+        validateToolArguments("phone_tap", valid)
+        validateToolArguments("phone_input", JSONObject(valid.toString()).put("text", "demo"))
+        for ((tool, invalid) in listOf(
+            "phone_tap" to JSONObject(valid.toString()).put("x", 1).put("y", 1),
+            "phone_tap" to JSONObject(valid.toString()).put("nodeId", "old"),
+            "phone_input" to JSONObject(valid.toString()).put("text", "demo").put("target", " "),
+            "phone_input" to JSONObject(valid.toString()).put("text", "demo").put("nodeId", "old"),
+            "phone_ui" to JSONObject().put("waitMs", 1000),
+            "phone_ui" to JSONObject().put("query", "Continue").put("waitMs", 5001),
+            "phone_ui" to JSONObject().put("actionableOnly", "true"),
+            "phone_status" to JSONObject().put("compact", 1),
+            "phone_apps" to JSONObject().put("query", "x".repeat(201)),
+            "phone_apps" to JSONObject().put("offset", -1),
+            "phone_apps" to JSONObject().put("limit", 201),
+            "phone_lock" to JSONObject().put("compact", true),
+            "phone_unlock" to JSONObject().put("target", "anything"),
+        )) {
+            assertEquals(tool, "INVALID_ARGUMENT", assertThrows(ToolFailure::class.java) {
+                validateToolArguments(tool, invalid)
+            }.code)
+        }
+    }
+
+    @Test fun appPagesFilterBeforeSortingAndAvoidUnneededLookups() {
+        val apps = sequenceOf(
+            LaunchableApp("com.example.b", "Demo", enabled = false, system = false),
+            LaunchableApp("com.example.a", "Demo", enabled = true, system = false),
+            LaunchableApp("com.example.system", "Demo", enabled = true, system = true),
+            LaunchableApp("com.example.other", "Other", enabled = true, system = false),
+            LaunchableApp("com.example.hidden", "Demo", enabled = true, system = false),
+        )
+        val versions = mutableListOf<String>()
+        fun page(args: JSONObject) = appPage(args, apps, { it != "com.example.hidden" }) { versions.add(it); "1.0" to 1L }
+        val args = JSONObject().put("query", "deMO").put("limit", 1).put("compact", true)
+        val first = page(args)
+        assertEquals(2, first.getInt("total"))
+        assertEquals(1, first.getInt("count"))
+        assertEquals(1, first.getInt("nextOffset"))
+        val row = first.getJSONArray("apps").getJSONObject(0)
+        assertEquals("com.example.a", row.getString("packageName"))
+        assertEquals(setOf("packageName", "label"), row.keys().asSequence().toSet())
+        val last = page(args.put("offset", 1))
+        assertFalse(last.has("nextOffset"))
+        assertFalse(last.getJSONArray("apps").getJSONObject(0).getBoolean("enabled"))
+        assertEquals(0, page(args.put("offset", 10)).getInt("count"))
+        assertTrue(versions.isEmpty())
+        val system = page(JSONObject().put("query", "EXAMPLE.SYSTEM").put("includeSystem", true))
+        assertEquals(listOf("com.example.system"), versions)
+        assertEquals("1.0", system.getJSONArray("apps").getJSONObject(0).getString("versionName"))
+        val all = page(JSONObject())
+        assertEquals(3, all.getInt("count"))
+        assertFalse(all.has("total"))
+        assertTrue(all.getJSONArray("apps").getJSONObject(0).getBoolean("launchable"))
+    }
+
+    @Test fun compactListsKeepIdentifiersAndReduceRepeatedFields() {
+        val apps = (1..50).asSequence().map { LaunchableApp("com.example.app$it", "App $it", enabled = true, system = false) }
+        fun page(compact: Boolean) = appPage(JSONObject().put("compact", compact), apps, { true }) { "1.0.0" to 42L }
+        val full = page(false).toString()
+        val small = page(true).toString()
+        assertTrue(small.length * 2 < full.length)
+        val query = UiQuery(JSONObject().put("compact", true))
+        val row = query.project(node(), app)
+        assertEquals(setOf("nodeId", "className", "viewId", "bounds", "text", "clickable"), row.keys().asSequence().toSet())
+        assertTrue(row.toString().length * 3 < node().toString().length * 2)
+        val other = query.project(node().put("enabled", false).put("password", true)
+            .put("text", "[redacted]").put("description", "[redacted]"), "com.example.other")
+        assertEquals(app, other.getString("packageName"))
+        assertTrue(other.getBoolean("password"))
+        assertFalse(other.getBoolean("enabled"))
+        assertFalse(other.toString().contains("Continue"))
+        val original = node()
+        val before = original.toString()
+        assertEquals(before, UiQuery(JSONObject()).project(original, app).toString())
+    }
+
+    @Test fun mixedMediaKeepsTheNewestItemsAcrossBothCollections() {
+        fun item(type: String, at: Long) = JSONObject().put("type", type).put("uri", "content://media/external/$type/media/$at")
+            .put("relativePath", "Sample/").put("dateAdded", at)
+        val all = listOf(item("images", 4), item("images", 3), item("video", 5))
+        val result = recentMedia(all, "all", 2, true)
+        assertEquals(2, result.getInt("count"))
+        val list = result.getJSONArray("items")
+        assertEquals("content://media/external/video/media/5", list.getJSONObject(0).getString("uri"))
+        assertEquals(4L, list.getJSONObject(1).getLong("dateAdded"))
+        assertFalse(list.getJSONObject(1).has("relativePath"))
+    }
+
+    @Test fun targetChecksExactLabelPackageActionAndRedaction() {
+        val args = JSONObject().put("target", "Continue").put("packageName", app)
+        val tap = UiQuery(args, "phone_tap")
+        assertTrue(tap.matches(node()))
+        assertFalse(tap.matches(node().put("enabled", false)))
+        assertFalse(tap.matches(node().put("packageName", "com.example.other")))
+        assertFalse(tap.matches(node().put("password", true)))
+        assertFalse(tap.matches(node().put("clickable", false)))
+        val hold = UiQuery(JSONObject(args.toString()).put("durationMs", 500), "phone_tap")
+        assertFalse(hold.matches(node()))
+        assertTrue(hold.matches(node().put("longClickable", true)))
+        val edit = UiQuery(JSONObject(args.toString()).put("target", "$app:id/next"), "phone_input")
+        assertFalse(edit.matches(node()))
+        assertTrue(edit.matches(node().put("editable", true)))
+        val search = UiQuery(JSONObject().put("query", "NTIN").put("actionableOnly", true))
+        assertTrue(search.matches(node()))
+        assertFalse(search.matches(node().put("password", true)))
+        assertFalse(search.matches(node().put("clickable", false)))
+        assertFalse(UiQuery(JSONObject(args.toString()).put("target", "Cont"), "phone_tap").matches(node()))
+    }
+
+    private fun snapshot(size: Int, truncated: Boolean = false) = JSONObject().put("truncated", truncated)
+        .put("nodes", JSONArray(List(size) { node() }))
+
+    @Test fun exactTargetsFailClosedOnPartialMissingAndAmbiguousResults() {
+        val tap = UiQuery(JSONObject().put("target", "Continue").put("packageName", app), "phone_tap")
+        for ((page, expected) in listOf(snapshot(0) to "UI_NOT_FOUND", snapshot(2) to "AMBIGUOUS_TARGET",
+            snapshot(1, true) to "UI_TRUNCATED")) {
+            assertEquals(expected, assertThrows(ToolFailure::class.java) { runBlocking { tap.await({}) { page } } }.code)
+        }
+    }
+
+    @Test fun awaitRechecksBetweenReadsAndStopsOnDenialOrCancellation() = runBlocking {
+        val query = UiQuery(JSONObject().put("query", "Continue").put("waitMs", 2000))
+        var checks = 0
+        val result = query.await({ checks++ }) { snapshot(if (checks == 1) 0 else 1) }
+        assertEquals(1, result.getJSONArray("nodes").length())
+        assertEquals(2, checks)
+        val failure = runCatching { query.await({ checks++ }) { throw ToolFailure("APP_DENIED", "denied") } }.exceptionOrNull()
+        assertEquals("APP_DENIED", (failure as ToolFailure).code)
+        assertEquals(3, checks)
+        val job = launch(start = CoroutineStart.UNDISPATCHED) { query.await({ checks++ }) { snapshot(0) } }
+        job.cancel()
+        job.join()
+        assertEquals(4, checks)
+    }
+}

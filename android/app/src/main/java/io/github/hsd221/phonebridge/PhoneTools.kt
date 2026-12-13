@@ -24,7 +24,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -37,21 +36,23 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
         execute(tool, args, CallTarget(), ensure)
 
     internal suspend fun execute(tool: String, args: JSONObject, target: CallTarget, ensure: () -> Unit): JSONObject {
-        validate(tool, args)
+        validateToolArguments(tool, args)
         ensure(); prefs.policy().requireTool(tool)
         val data = when (tool) {
-            "phone_status" -> status()
+            "phone_status" -> status(args.optBoolean("compact"))
             "phone_device_info" -> deviceInfo()
-            "phone_apps" -> apps(args.optBoolean("includeSystem", false))
-            "phone_notifications" -> notifications(args.optInt("maxItems", 50))
+            "phone_apps" -> withContext(Dispatchers.IO) { apps(args) }.also { ensure() }
+            "phone_notifications" -> notifications(args.optInt("maxItems", 50), args.optBoolean("compact"))
             "phone_clipboard" -> clipboard(ensure)
             "phone_set_clipboard" -> setClipboard(args.getString("text"), ensure)
-            "phone_media" -> media(args.optString("kind", "all"), args.optInt("limit", 50))
+            "phone_media" -> withContext(Dispatchers.IO) {
+                media(args.optString("kind", "all"), args.optInt("limit", 50), args.optBoolean("compact"))
+            }.also { ensure() }
             "phone_media_read" -> readMedia(args.getString("uri"), args.optInt("maxBytes", 1048576), ensure)
             "phone_unlock" -> LocalUnlocker(service, prefs).unlock(ensure)
             "phone_lock" -> accessibility().lock(ensure)
             "phone_location" -> withTimeout(args.optLong("timeoutMs", 15000)) { location(ensure) }
-            "phone_ui" -> accessibility().readUi(args.optInt("maxNodes", 300)).also { target.app = it.optString("packageName") }
+            "phone_ui" -> accessibility().queryUi(UiQuery(args), ensure).also { target.app = it.optString("packageName") }
             "phone_screenshot" -> accessibility().screenshot(args.optInt("maxDimension", 1080), ensure) { target.app = it }
             "phone_tap" -> tap(args, ensure, target)
             "phone_swipe" -> swipe(args, ensure)
@@ -65,13 +66,18 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
         if (args.has("packageName")) target.app = args.getString("packageName")
         return data
     }
-    fun status(): JSONObject {
+    fun status(compact: Boolean = false): JSONObject {
         val policy = prefs.policy()
+        val status = JSONObject().put("connected", BridgeService.connected)
+            .put("pausedAll", policy.pausedAll).put("pausedOperations", policy.pausedOperations)
+            .put("screen", LocalUnlocker.screenState(service))
+        if (compact) return status
         val apps = JSONObject()
         policy.apps.filterKeys { it != service.packageName }.forEach { (name, access) -> apps.put(name, JSONObject().put("read", access.read).put("operate", access.operate)) }
-        return JSONObject().put("deviceId", prefs.deviceId).put("connected", BridgeService.connected)
+        val shizukuStatus = shizuku.status()
+        return status.put("deviceId", prefs.deviceId)
             .put("appVersion", BuildConfig.VERSION_NAME).put("appVersionCode", BuildConfig.VERSION_CODE)
-            .put("androidApi", Build.VERSION.SDK_INT).put("pausedAll", policy.pausedAll).put("pausedOperations", policy.pausedOperations)
+            .put("androidApi", Build.VERSION.SDK_INT)
             .put("tools", JSONObject(BridgeTools.all.associateWith { it in policy.tools }))
             .put("capabilities", JSONObject(Capability.entries.associate { it.name.lowercase() to (it in policy.capabilities) }))
             .put("permissions", JSONObject().put("accessibility", PhoneAccessibilityService.instance != null)
@@ -80,9 +86,8 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
                 .put("locationForegroundService", service.locationForeground).put("notifications", Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS))
                 .put("notificationAccess", PhoneNotificationService.instance != null)
                 .put("mediaImages", mediaPermission("images")).put("mediaVideos", mediaPermission("videos"))
-                .put("adbInput", shizuku.status().optBoolean("available")))
-            .put("apps", apps).put("shizuku", shizuku.status().put("enabledByUser", prefs.shizukuEnabled))
-            .put("screen", LocalUnlocker.screenState(service))
+                .put("adbInput", shizukuStatus.optBoolean("available")))
+            .put("apps", apps).put("shizuku", shizukuStatus.put("enabledByUser", prefs.shizukuEnabled))
             .put("unlock", JSONObject().put("enabledByUser", prefs.unlockEnabled)
                 .put("credentialConfigured", LocalUnlockStore(service).configured)
                 .put("retryBlocked", LocalUnlockStore(service).retryBlocked)
@@ -108,30 +113,23 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
             .put("capturedAt", System.currentTimeMillis())
     }
 
-    private fun apps(includeSystem: Boolean): JSONObject {
+    @Suppress("DEPRECATION")
+    private fun apps(args: JSONObject): JSONObject {
         val pm = service.packageManager
-        val result = JSONArray()
-        @Suppress("DEPRECATION")
-        val installed = pm.getInstalledApplications(PackageManager.GET_META_DATA)
-        installed.asSequence().filter { includeSystem || (it.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0 }
-            .filter { pm.getLaunchIntentForPackage(it.packageName) != null }
-            .sortedBy { pm.getApplicationLabel(it).toString().lowercase() }
-            .forEach { app ->
-                @Suppress("DEPRECATION")
-                val packageInfo = runCatching { pm.getPackageInfo(app.packageName, 0) }.getOrNull()
-                result.put(JSONObject().put("packageName", app.packageName).put("label", pm.getApplicationLabel(app).toString())
-                    .put("enabled", app.enabled).put("system", (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0)
-                    .put("versionName", packageInfo?.versionName ?: JSONObject.NULL)
-                    .put("versionCode", packageInfo?.longVersionCode ?: JSONObject.NULL)
-                    .put("launchable", pm.getLaunchIntentForPackage(app.packageName) != null))
-            }
-        return JSONObject().put("apps", result).put("count", result.length()).put("includeSystem", includeSystem)
+        val installed = pm.getInstalledApplications(0).asSequence().map { app ->
+            LaunchableApp(app.packageName, pm.getApplicationLabel(app).toString(), app.enabled,
+                (app.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0)
+        }
+        return appPage(args, installed, { pm.getLaunchIntentForPackage(it) != null }) { name ->
+            try { pm.getPackageInfo(name, 0).let { it.versionName to it.longVersionCode } }
+            catch (_: PackageManager.NameNotFoundException) { null }
+        }
     }
 
-    private fun notifications(maxItems: Int): JSONObject {
+    private fun notifications(maxItems: Int, compact: Boolean): JSONObject {
         val listener = PhoneNotificationService.instance ?: throw ToolFailure("NOTIFICATION_ACCESS_REQUIRED", text(R.string.err_notification_access_required))
         val allowed = prefs.policy().apps.filterValues { it.read }.keys
-        return JSONObject().put("notifications", listener.snapshot(maxItems, allowed)).put("capturedAt", System.currentTimeMillis())
+        return JSONObject().put("notifications", listener.snapshot(maxItems, allowed, compact)).put("capturedAt", System.currentTimeMillis())
     }
 
     private suspend fun clipboard(ensure: () -> Unit): JSONObject {
@@ -165,12 +163,11 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
         return JSONObject().put("accepted", true).put("path", "android")
     }
 
-    private fun media(kind: String, limit: Int): JSONObject {
+    private fun media(kind: String, limit: Int, compact: Boolean): JSONObject {
         val kinds = when (kind) { "images" -> listOf("images"); "videos" -> listOf("videos"); else -> listOf("images", "videos") }
         kinds.forEach { if (!mediaPermission(it)) throw ToolFailure("MEDIA_PERMISSION_REQUIRED", text(R.string.err_media_permission_required, it)) }
-        val result = JSONArray(); val resolver = service.contentResolver
+        val result = mutableListOf<JSONObject>(); val resolver = service.contentResolver
         for (entry in kinds) {
-            if (result.length() >= limit) break
             val collection = if (entry == "images") MediaStore.Images.Media.EXTERNAL_CONTENT_URI else MediaStore.Video.Media.EXTERNAL_CONTENT_URI
             val projection = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.MIME_TYPE,
                 MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.RELATIVE_PATH)
@@ -181,15 +178,16 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
                 val size = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
                 val added = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
                 val path = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.RELATIVE_PATH)
-                while (cursor.moveToNext() && result.length() < limit) {
+                var remaining = limit
+                while (remaining-- > 0 && cursor.moveToNext()) {
                     val contentUri = ContentUris.withAppendedId(collection, cursor.getLong(id))
-                    result.put(JSONObject().put("type", entry).put("uri", contentUri.toString()).put("name", cursor.getString(name))
+                    result.add(JSONObject().put("type", entry).put("uri", contentUri.toString()).put("name", cursor.getString(name))
                         .put("mimeType", cursor.getString(mime)).put("sizeBytes", cursor.getLong(size))
                         .put("dateAdded", cursor.getLong(added) * 1000).put("relativePath", cursor.getString(path) ?: JSONObject.NULL))
                 }
             }
         }
-        return JSONObject().put("items", result).put("count", result.length()).put("kind", kind)
+        return recentMedia(result, kind, limit, compact)
     }
 
     private fun mediaPermission(kind: String): Boolean = if (kind == "images") {
@@ -242,7 +240,7 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
 
     private suspend fun tap(args: JSONObject, ensure: () -> Unit, target: CallTarget): JSONObject {
         val accessibility = PhoneAccessibilityService.instance
-        if (args.has("nodeId")) return accessibility().tap(args, ensure) { target.node = it }
+        if (args.has("nodeId") || args.has("target")) return accessibility().tap(args, ensure) { target.node = it }
         authorizeAdbOrAccessibility(accessibility, "phone_tap", args.getString("packageName"))
         checkDisplayPoint(args.getInt("x"), args.getInt("y"))
         val x = args.getInt("x"); val y = args.getInt("y"); val duration = args.optInt("durationMs", 50)
@@ -260,8 +258,8 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
 
     private suspend fun input(args: JSONObject, ensure: () -> Unit, target: CallTarget): JSONObject {
         val accessibility = PhoneAccessibilityService.instance
-        fun inputToNode() = accessibility().input(args, ensure) { target.node = it }
-        if (args.has("nodeId")) return inputToNode()
+        suspend fun inputToNode() = accessibility().input(args, ensure) { target.node = it }
+        if (args.has("nodeId") || args.has("target")) return inputToNode()
         authorizeAdbOrAccessibility(accessibility, "phone_input", args.getString("packageName"))
         val textValue = args.getString("text")
         if (textValue.isEmpty() || !textValue.all { it in ' '..'~' }) return inputToNode()
@@ -365,52 +363,5 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
         accessibility.startActivity(launcher.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         accessibility.invalidate()
         return JSONObject().put("accepted", true).put("path", "accessibility")
-    }
-
-    /** Independently validate on the phone, even when the Bridge already validated. */
-    private fun validate(tool: String, args: JSONObject) {
-        fun range(key: String, min: Int, max: Int, required: Boolean = false) {
-            if (!args.has(key) && !required) return
-            val value = args.opt(key)
-            if (value !is Number || value.toDouble() % 1.0 != 0.0 || value.toLong() !in min.toLong()..max.toLong()) throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_argument_invalid, key))
-        }
-        val keys = when (tool) {
-            "phone_status", "phone_device_info", "phone_clipboard", "phone_unlock", "phone_lock" -> emptySet()
-            "phone_apps" -> setOf("includeSystem").also { if (args.has("includeSystem") && args.opt("includeSystem") !is Boolean) throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_argument_invalid, "includeSystem")) }
-            "phone_notifications" -> setOf("maxItems").also { range("maxItems", 1, 100) }
-            "phone_set_clipboard" -> setOf("text").also { if (args.opt("text") !is String || args.getString("text").length > 10000) throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_input_text_invalid)) }
-            "phone_media" -> setOf("kind", "limit").also {
-                if (args.has("kind") && args.optString("kind") !in setOf("images", "videos", "all")) throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_argument_invalid, "kind"))
-                range("limit", 1, 100)
-            }
-            "phone_media_read" -> setOf("uri", "maxBytes").also {
-                if (args.opt("uri") !is String || parseMediaUri(args.getString("uri")) == null) throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_argument_invalid, "uri"))
-                range("maxBytes", 1, 4194304)
-            }
-            "phone_location" -> setOf("timeoutMs").also { range("timeoutMs", 1000, 20000) }
-            "phone_ui" -> setOf("maxNodes").also { range("maxNodes", 1, 500) }
-            "phone_screenshot" -> setOf("maxDimension").also { range("maxDimension", 256, 1440) }
-            "phone_open_app", "phone_back" -> setOf("packageName")
-            "phone_key" -> setOf("key", "packageName").also {
-                if (args.opt("key") !is String || args.getString("key") !in setOf("HOME", "BACK", "ENTER", "TAB")) throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_argument_invalid, "key"))
-            }
-            "phone_tap" -> setOf("packageName", "nodeId", "x", "y", "durationMs").also {
-                range("durationMs", 50, 2000)
-                if (args.has("nodeId")) {
-                    if (args.has("x") || args.has("y")) throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_node_coordinate_conflict))
-                } else { range("x", 0, 16384, true); range("y", 0, 16384, true) }
-            }
-            "phone_swipe" -> setOf("packageName", "fromX", "fromY", "toX", "toY", "durationMs").also {
-                listOf("fromX", "fromY", "toX", "toY").forEach { range(it, 0, 16384, true) }; range("durationMs", 100, 2000)
-            }
-            "phone_gesture" -> setOf("packageName", "path", "secondPath", "holdMs", "durationMs").also { TouchGesture.parse(args) }
-            "phone_input" -> setOf("packageName", "text", "nodeId").also {
-                if (args.opt("text") !is String || args.getString("text").length > 10000) throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_input_text_invalid))
-            }
-            else -> throw ToolFailure("UNKNOWN_TOOL", text(R.string.err_unknown_tool))
-        }
-        if (args.keys().asSequence().any { it !in keys }) throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_unknown_parameter))
-        if ("packageName" in keys && (tool != "phone_key" || args.has("packageName")) && (args.opt("packageName") !is String || !args.getString("packageName").matches(Regex("[a-zA-Z][\\w]*(\\.[\\w]+)+")) || args.getString("packageName").length > 255)) throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_package_name_invalid))
-        if (args.has("nodeId") && (args.opt("nodeId") !is String || args.getString("nodeId").length > 100)) throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_node_id_invalid))
     }
 }
