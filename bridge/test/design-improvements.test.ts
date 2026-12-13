@@ -44,6 +44,24 @@ test('key and long-press contracts reject unbounded or ambiguous actions', () =>
   assert(!toolInputs.phone_tap.safeParse({ ...node, x: 1, y: 2 }).success);
 });
 
+test('compound gestures bound both paths, holding and movement independently', () => {
+  const gesture = { packageName: 'com.example.app', path: [[0, 1], [50, 25], [100, 80]] };
+  const schema = toolInputs.phone_gesture;
+  assert(isOperation('phone_gesture'));
+  assert.deepEqual(schema.parse(gesture), { ...gesture, holdMs: 0, durationMs: 400 });
+  assert(schema.safeParse({ ...gesture, secondPath: [[164, 70], [110, 100]], holdMs: 2000, durationMs: 3000 }).success);
+  for (const invalid of [[], [[1, 2]], [[1], [0, 0]], [[2, 2], [2, 2]], [[1, 2, 3], [4, 5]],
+    [[0, 2], [16385, 0]], [[-1, 2], [3, 4]], [[0.5, 2], [3, 4]], [['1', 2], [3, 4]],
+    Array.from({ length: 17 }, (_, i) => [i, 1])]) {
+    assert(!schema.safeParse({ ...gesture, path: invalid }).success);
+    assert(!schema.safeParse({ ...gesture, secondPath: invalid }).success);
+  }
+  for (const extra of [{ holdMs: -1 }, { holdMs: 2001 }, { durationMs: 99 }, { durationMs: 3001 },
+    { packageName: '' }, { path: null }, { secondPath: gesture.path }, { repeat: 10 }]) {
+    assert(!schema.safeParse({ ...gesture, ...extra }).success);
+  }
+});
+
 test('lock is a separate empty operation rather than a power-key command', () => {
   assert.deepEqual(toolInputs.phone_lock.parse({}), {});
   assert(isOperation('phone_lock'));

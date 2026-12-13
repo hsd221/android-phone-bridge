@@ -310,6 +310,7 @@ class DesignImprovementsTest {
         assertTrue(prefs.preferences.edit().clear().putBoolean("cap_OPERATE", true).commit())
         assertTrue(prefs.policy().tools.contains("phone_back"))
         assertFalse("Legacy operation authorization must not silently enable global keys", prefs.policy().tools.contains("phone_key"))
+        assertFalse("Legacy operation authorization must not enable compound gestures", "phone_gesture" in prefs.policy().tools)
         assertFalse("Legacy operation authorization must not silently enable locking", prefs.policy().tools.contains("phone_lock"))
         assertTrue(prefs.preferences.edit().putBoolean("tool_permissions_configured", true).putBoolean("tool_phone_back", true).commit())
         assertFalse("Existing per-tool grants must not silently enable locking", prefs.policy().tools.contains("phone_lock"))

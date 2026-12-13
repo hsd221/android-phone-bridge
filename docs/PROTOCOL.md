@@ -146,7 +146,7 @@ Bridge 将来自 MCP 的工具调用封装为 JSON 请求包发送给手机端�
 
 ### 2. 工具列表与坐标体系
 
-协议目前支持 19 项核心工具（具体参数详见 `bridge/src/protocol.ts`）：
+协议目前支持 20 项核心工具（具体参数详见 `bridge/src/protocol.ts`）：
 
 - `phone_status`：查询设备连接状态、Android 系统版本、两级暂停标志、逐工具权限、按应用授权清单及 Shizuku 运行状态。`tools` 是以 `phone_*` 为键的逐项授权结果；`capabilities` 作为旧客户端兼容字段保留。`appVersion` 与 `appVersionCode` 标识手机 APK 版本，便于确认升级；`screen` 包含亮屏、键盘锁、设备锁与首解状态；`unlock` 包含独立授权、是否配置本地凭据、是否阻止重试及固定的最近尝试状态，不包含凭据、节点或屏幕内容。
 - `phone_device_info`：返回型号、Android 版本、安全补丁、电量、充电状态、屏幕尺寸、密度、语言与时区。
@@ -164,6 +164,7 @@ Bridge 将来自 MCP 的工具调用封装为 JSON 请求包发送给手机端�
 - `phone_open_app`：启动指定包名的应用。
 - `phone_tap`：指定最新 UI 的 `nodeId` 或屏幕物理坐标 `x`、`y`（两者互斥），可选 `durationMs` 为 50–2000 毫秒，默认 50。坐标模式按持续时间派发手势，ADB 路径用同点滑动实现长按；节点模式在持续时间至少 500 毫秒时请求 `ACTION_LONG_CLICK`，其余请求 `ACTION_CLICK`。节点动作由应用处理，不保证精确持续时间；不支持对应动作的节点返回 `ACTION_UNAVAILABLE`。
 - `phone_swipe`：指定起始与终点坐标模拟滑动。
+- `phone_gesture`：必填 `packageName` 与 `path`，可选第二根手指的同步轨迹 `secondPath`。每条轨迹包含 2–16 个 `[x,y]` 物理像素点，必须移动，两指起点须不同。先原地按住 `holdMs`（0–2000，默认 0 毫秒），再用 `durationMs`（100–3000，默认 400 毫秒）沿轨迹移动并抬起。例如 `{"packageName":"com.example.app","path":[[80,250],[80,400],[250,400]],"holdMs":650}`。需独立工具授权与无障碍服务。开始和续接前均检查前台、可见窗口操作权限及全部坐标。长按后取消或复核失败只尝试原地抬起，结果未知时不得重试。
 - `phone_input`：向当前聚焦的文本框输入字符。
 - `phone_back`：触发系统物理返回键。
 - `phone_key`：`key` 仅允许 `HOME`、`BACK`、`ENTER`、`TAB`；可选 `packageName` 用于断言预期前台应用。省略包名时按实际前台执行，适合已授权的系统弹窗，不受原应用包名变化影响。所有可见窗口仍须获得操作授权，锁屏和桥接设置仍不可操作，并且必须启用无障碍服务以核验窗口。Shizuku 可用时发送固定按键；无障碍回退使用全局 Home/Back、非密码可编辑焦点的 IME Enter、或向前移动输入焦点，缺少适用焦点时明确拒绝。ENTER 可能提交表单；调用后重新观察 UI。

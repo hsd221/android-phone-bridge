@@ -96,7 +96,8 @@ test('real MCP client lists and calls phone tools, including image content', asy
     });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${f.base}/mcp`), { requestInit: { headers: f.auth } }));
     const tools = await client.listTools();
-    assert.equal(tools.tools.length, 19);
+    assert.equal(tools.tools.length, 20);
+    assert.equal(tools.tools.find(tool => tool.name === 'phone_gesture')?.annotations?.readOnlyHint, false);
     for (const name of ['phone_device_info', 'phone_apps', 'phone_notifications', 'phone_clipboard', 'phone_set_clipboard', 'phone_media']) {
       assert(tools.tools.some(tool => tool.name === name), `missing ${name}`);
     }
@@ -138,6 +139,26 @@ test('disconnect fails in-flight actions and reconnect never replays them', asyn
     next.ping(); await once(next, 'pong');
     assert.equal(messages, 0);
   } finally { await f.close(); }
+});
+
+test('a drag is one continuous operation, never synthesized from separate tap/swipe calls', async () => {
+  const f = await fixture();
+  const client = new Client({ name: 'gesture-test', version: '1' });
+  try {
+    const ws = await f.connect((await f.pair()).token);
+    const sent: unknown[] = [];
+    ws.on('message', raw => {
+      const request = JSON.parse(raw.toString());
+      sent.push([request.tool, request.args]);
+      ws.terminate();
+    });
+    await client.connect(new StreamableHTTPClientTransport(new URL(`${f.base}/mcp`), { requestInit: { headers: f.auth } }));
+    const args = { packageName: 'com.example.app', path: [[20, 20], [20, 100], [70, 120]], holdMs: 700 };
+    const result = await client.callTool({ name: 'phone_gesture', arguments: args });
+    assert.equal(result.isError, true);
+    assert.equal(JSON.parse((result.content as any[])[0].text).error.outcomeUnknown, true);
+    assert.deepEqual(sent, [['phone_gesture', { ...args, durationMs: 400 }]]);
+  } finally { await client.close(); await f.close(); }
 });
 
 for (const tool of ['phone_lock', 'phone_unlock'] as const) {
@@ -232,7 +253,7 @@ test('stdio CLI forwards MCP calls to the running authenticated bridge', async (
     await writeFile(configPath, JSON.stringify({ ...f.config, port: Number(new URL(f.base).port), publicUrl: f.base }));
     await client.connect(new StdioClientTransport({ command: process.execPath,
       args: ['--import', 'tsx', 'bridge/src/cli.ts', 'mcp', '--config', configPath] }));
-    assert.equal((await client.listTools()).tools.length, 19);
+    assert.equal((await client.listTools()).tools.length, 20);
     const result = await client.callTool({ name: 'phone_status', arguments: {} });
     assert.equal(result.isError, false);
     const offline = JSON.parse((result.content as any[])[0].text);

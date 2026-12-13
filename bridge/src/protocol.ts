@@ -4,6 +4,8 @@ export const PROTOCOL_VERSION = 1;
 export const BRIDGE_VERSION = '0.3.1-pre.1';
 export const packageName = z.string().regex(/^[a-zA-Z][\w]*(\.[\w]+)+$/).max(255);
 const point = z.number().int().min(0).max(16384);
+const path = z.array(z.array(point).length(2)).min(2).max(16)
+  .refine(points => points.some(([x, y]) => x !== points[0]?.[0] || y !== points[0]?.[1]), 'A path must move');
 const mediaUriPattern = /^content:\/\/media\/external\/(images|video)\/media\/([1-9][0-9]{0,18})$/;
 const mediaUri = z.string().max(80).regex(mediaUriPattern).refine(value => {
   const match = mediaUriPattern.exec(value);
@@ -31,6 +33,11 @@ export const toolInputs = {
       (v.nodeId === undefined && v.x !== undefined && v.y !== undefined), 'Provide a nodeId or both x and y'),
   phone_swipe: z.object({ packageName, fromX: point, fromY: point, toX: point, toY: point,
     durationMs: z.number().int().min(100).max(2000).default(400) }).strict(),
+  phone_gesture: z.object({ packageName, path, secondPath: path.optional(),
+    holdMs: z.number().int().min(0).max(2000).default(0),
+    durationMs: z.number().int().min(100).max(3000).default(400) }).strict()
+    .refine(v => !v.secondPath || v.path[0]?.[0] !== v.secondPath[0]?.[0] || v.path[0]?.[1] !== v.secondPath[0]?.[1],
+      'Start fingers at distinct points'),
   phone_input: z.object({ packageName, text: z.string().max(10000), nodeId: z.string().max(100).optional() }).strict(),
   phone_back: z.object({ packageName }).strict(),
   phone_key: z.object({ key: z.enum(['HOME', 'BACK', 'ENTER', 'TAB']), packageName: packageName.optional() }).strict(),
@@ -53,6 +60,7 @@ export const toolDescriptions: Record<ToolName, string> = {
   phone_open_app: 'Open an app explicitly allowed for operations on the phone. Uses optional Shizuku only if the user enabled it.',
   phone_tap: 'Tap or long-press a node from the latest UI snapshot or physical screen coordinates in an authorized foreground app. durationMs defaults to 50 (50–2000); a node duration of at least 500 requests its long-click action.',
   phone_swipe: 'Swipe in an authorized foreground app. Coordinates are physical screen pixels.',
+  phone_gesture: 'Trace [x,y] pixels continuously. Set holdMs for press-and-drag, secondPath for a simultaneous second finger (pinch/zoom). Requires accessibility and its own grant.',
   phone_input: 'Set text on an editable node or the focused field in an authorized app. Does not submit or press Enter.',
   phone_back: 'Send Android Back from the expected authorized foreground app. Read UI afterward to check the result.',
   phone_key: 'Send HOME, BACK, ENTER, or TAB in the authorized foreground UI. Optional packageName asserts the current foreground app; omit it to act on an authorized system overlay. Every visible window still requires operation authorization and accessibility must be enabled. ENTER may submit a form. Without Shizuku, ENTER requires a non-password editable focus and TAB uses forward input focus. Read UI afterward.',
@@ -67,5 +75,5 @@ export function failure(code: string, message: string, outcomeUnknown = false): 
   return { ok: false, error: { code, message, ...(outcomeUnknown ? { outcomeUnknown } : {}) } };
 }
 export function isTool(name: string): name is ToolName { return Object.hasOwn(toolInputs, name); }
-export const isOperation = (name: ToolName) => ['phone_unlock', 'phone_lock', 'phone_open_app', 'phone_tap', 'phone_swipe', 'phone_input', 'phone_back', 'phone_key', 'phone_set_clipboard'].includes(name);
+export const isOperation = (name: ToolName) => ['phone_unlock', 'phone_lock', 'phone_open_app', 'phone_tap', 'phone_swipe', 'phone_gesture', 'phone_input', 'phone_back', 'phone_key', 'phone_set_clipboard'].includes(name);
 export const bridgeInfo = () => ({ version: BRIDGE_VERSION, protocol: PROTOCOL_VERSION, supportedTools: Object.keys(toolInputs) });

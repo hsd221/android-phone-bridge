@@ -49,6 +49,9 @@
     <string name="call_tap">点击</string>
     <string name="call_hold">长按</string>
     <string name="call_swipe">滑动</string>
+    <string name="call_gesture">手势</string>
+    <string name="call_drag">拖动</string>
+    <string name="call_two_fingers">双指手势</string>
     <string name="call_input">输入</string>
     <string name="call_back">返回</string>
     <string name="call_key">按键</string>
@@ -145,6 +148,8 @@
     <string name="tool_tap_detail">点击或长按已授权应用中的控件或屏幕坐标。</string>
     <string name="tool_swipe">phone_swipe · 滑动</string>
     <string name="tool_swipe_detail">在已授权应用中执行滑动手势。</string>
+    <string name="tool_gesture">phone_gesture · 复合手势</string>
+    <string name="tool_gesture_detail">在已授权应用中长按拖动、沿路径滑动或双指缩放。需开启无障碍服务。</string>
     <string name="tool_input">phone_input · 输入</string>
     <string name="tool_input_detail">向已授权应用的编辑控件写入文字。</string>
     <string name="tool_back">phone_back · 返回</string>

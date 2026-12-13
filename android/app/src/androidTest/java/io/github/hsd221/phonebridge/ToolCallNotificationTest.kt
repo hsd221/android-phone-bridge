@@ -19,6 +19,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.*
@@ -214,6 +215,14 @@ class ToolCallNotificationTest {
             .put("toX", display.right - 1).put("toY", display.bottom - 1))
         assertEquals(0, swipe.start)
         assertEquals(8, swipe.end)
+        val path = JSONArray(listOf(listOf(display.left, display.top), listOf(display.right - 1, display.bottom - 1)))
+        val drag = JSONObject().put("path", path).put("holdMs", 700)
+        val summary = target.summary(context, "phone_gesture", drag)
+        assertEquals(R.string.call_drag, summary.action)
+        assertEquals(0, summary.start)
+        assertEquals(8, summary.end)
+        assertEquals(R.string.call_two_fingers,
+            target.summary(context, "phone_gesture", drag.put("secondPath", JSONArray("[[10,20],[40,30]]"))).action)
         instrumentation.runOnMainSync {
             notifications.finish("live-update-protocol-fixture")
             notifications.begin("tap", "phone_tap")

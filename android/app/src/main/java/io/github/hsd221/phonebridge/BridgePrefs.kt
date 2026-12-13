@@ -53,7 +53,7 @@ class BridgePrefs(private val context: Context) {
             // Existing installations used capability switches. Read them as a
             // compatibility view until the user saves tool settings.
             // New actions and binary media access need their own opt-in after an upgrade.
-            BridgeTools.toolsFor(legacyCapabilities) - setOf("phone_key", "phone_lock", "phone_media_read")
+            BridgeTools.toolsFor(legacyCapabilities) - setOf("phone_key", "phone_lock") - BridgeTools.explicitOnly
         }
         return AccessPolicy(
             pausedAll = preferences.getBoolean("pausedAll", false),
@@ -83,7 +83,7 @@ class BridgePrefs(private val context: Context) {
         }
         val selectedTools = when {
             tools != null -> tools.intersect(BridgeTools.all.toSet())
-            capabilities != null -> BridgeTools.toolsFor(capabilities) - "phone_media_read"
+            capabilities != null -> BridgeTools.toolsFor(capabilities) - BridgeTools.explicitOnly
             else -> null
         }
         selectedTools?.let { enabled ->
@@ -102,8 +102,8 @@ class BridgePrefs(private val context: Context) {
             if (capability != null) {
                 val enabled = policy().tools.toMutableSet()
                 BridgeTools.all.filter { BridgeTools.capability(it) == capability }.forEach {
-                    // The legacy MEDIA switch may list media, but cannot grant binary access.
-                    if (value && it != "phone_media_read") enabled.add(it) else if (!value) enabled.remove(it)
+                    // 旧能力开关可撤销、不能新增独立授权。
+                    if (value && it !in BridgeTools.explicitOnly) enabled.add(it) else if (!value) enabled.remove(it)
                 }
                 setPermissions(tools = enabled)
                 return

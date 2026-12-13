@@ -55,6 +55,7 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
             "phone_screenshot" -> accessibility().screenshot(args.optInt("maxDimension", 1080), ensure) { target.app = it }
             "phone_tap" -> tap(args, ensure, target)
             "phone_swipe" -> swipe(args, ensure)
+            "phone_gesture" -> accessibility().trace(args.getString("packageName"), TouchGesture.parse(args), ensure)
             "phone_input" -> input(args, ensure, target)
             "phone_back" -> back(args, ensure)
             "phone_key" -> key(args, ensure, target)
@@ -402,6 +403,7 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
             "phone_swipe" -> setOf("packageName", "fromX", "fromY", "toX", "toY", "durationMs").also {
                 listOf("fromX", "fromY", "toX", "toY").forEach { range(it, 0, 16384, true) }; range("durationMs", 100, 2000)
             }
+            "phone_gesture" -> setOf("packageName", "path", "secondPath", "holdMs", "durationMs").also { TouchGesture.parse(args) }
             "phone_input" -> setOf("packageName", "text", "nodeId").also {
                 if (args.opt("text") !is String || args.getString("text").length > 10000) throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_input_text_invalid))
             }

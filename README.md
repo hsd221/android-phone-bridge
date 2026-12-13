@@ -34,9 +34,10 @@ Anthropic 的 Computer Use 让我们看到了大模型直接与操作系统图�
 
 ### 核心能力一览
 
-- **19 项 MCP 工具**：
+- **20 项 MCP 工具**：
   - 感知：设备状态 (`phone_status`)、设备信息 (`phone_device_info`)、应用列表 (`phone_apps`)、实时定位 (`phone_location`)、界面层级 (`phone_ui`)、屏幕截图 (`phone_screenshot`)、活动通知 (`phone_notifications`)、剪贴板 (`phone_clipboard`)、媒体元数据 (`phone_media`)、媒体内容 (`phone_media_read`)
-  - 操作：本地解锁 (`phone_unlock`)、主动锁屏 (`phone_lock`)、启动应用 (`phone_open_app`)、点击与长按 (`phone_tap`)、手势滑动 (`phone_swipe`)、文本输入 (`phone_input`)、系统返回 (`phone_back`)、通用按键 (`phone_key`)、写入剪贴板 (`phone_set_clipboard`)
+  - 操作：本地解锁 (`phone_unlock`)、主动锁屏 (`phone_lock`)、启动应用 (`phone_open_app`)、点击与长按 (`phone_tap`)、手势滑动 (`phone_swipe`)、复合手势 (`phone_gesture`)、文本输入 (`phone_input`)、系统返回 (`phone_back`)、通用按键 (`phone_key`)、写入剪贴板 (`phone_set_clipboard`)
+- **复合手势**：`phone_gesture` 支持沿折线滑动、长按后连续拖动和双指缩放。需开启无障碍服务并单独授权，原有点击或滑动授权不会自动开启它。
 - **可选本地解锁**：
   - 单独开启后，可唤醒手机并请求系统解除锁屏，支持在手机端配置数字 PIN、文字密码或图案；
   - 锁屏凭据仅在手机本地加密保存与使用，解锁工具无参数，Bridge 和 AI 不接收凭据；

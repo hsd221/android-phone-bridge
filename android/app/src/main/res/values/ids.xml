@@ -78,6 +78,7 @@
     <item type="id" name="tool_open_app" />
     <item type="id" name="tool_tap" />
     <item type="id" name="tool_swipe" />
+    <item type="id" name="tool_gesture" />
     <item type="id" name="tool_input" />
     <item type="id" name="tool_back" />
     <item type="id" name="tool_unlock" />

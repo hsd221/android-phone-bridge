@@ -15,6 +15,8 @@ internal class CallTarget {
     fun summary(context: Context, tool: String, args: JSONObject): CallSummary {
         val action = when {
             tool == "phone_tap" && args.optInt("durationMs") >= 500 -> R.string.call_hold
+            tool == "phone_gesture" && args.has("secondPath") -> R.string.call_two_fingers
+            tool == "phone_gesture" && args.optInt("holdMs") > 0 -> R.string.call_drag
             tool == "phone_key" -> when (args.optString("key")) {
                 "HOME" -> R.string.call_home
                 "BACK" -> R.string.call_back
@@ -25,9 +27,14 @@ internal class CallTarget {
             else -> actionName(tool)
         }
         val label = app?.let { appLabel(context, it) }
-        if (node == null && tool != "phone_tap" && tool != "phone_swipe") return CallSummary(tool, action, label)
+        if (node == null && tool != "phone_tap" && tool != "phone_swipe" && tool != "phone_gesture") return CallSummary(tool, action, label)
         val screen = context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
         fun region(x: Int, y: Int) = screenRegion(x - screen.left, y - screen.top, screen.width(), screen.height())
+        if (tool == "phone_gesture") {
+            val path = args.getJSONArray("path")
+            fun at(index: Int) = path.getJSONArray(index).let { region(it.getInt(0), it.getInt(1)) }
+            return CallSummary(tool, action, label, at(0), at(path.length() - 1))
+        }
         val start = when {
             node != null -> node?.takeUnless { it.isEmpty }?.let { region(it.centerX(), it.centerY()) }
             tool == "phone_swipe" -> region(args.optInt("fromX", -1), args.optInt("fromY", -1))
@@ -122,6 +129,7 @@ private fun actionName(tool: String) = when (tool) {
     "phone_open_app" -> R.string.call_open
     "phone_tap" -> R.string.call_tap
     "phone_swipe" -> R.string.call_swipe
+    "phone_gesture" -> R.string.call_gesture
     "phone_input" -> R.string.call_input
     "phone_back" -> R.string.call_back
     "phone_key" -> R.string.call_key

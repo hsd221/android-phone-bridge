@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.util.Base64
 import android.view.Display
 import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -156,6 +157,52 @@ class PhoneAccessibilityService : AccessibilityService() {
         val toX = args.getInt("toX"); val toY = args.getInt("toY")
         checkPoint(root, fromX, fromY); checkPoint(root, toX, toY)
         return gesture(Path().apply { moveTo(fromX.toFloat(), fromY.toFloat()); lineTo(toX.toFloat(), toY.toFloat()) }, args.optLong("durationMs", 400), ensure)
+    }
+    internal suspend fun trace(expectedPackage: String, plan: TouchGesture, ensure: () -> Unit): JSONObject {
+        var windowId: Int? = null
+        fun verify() {
+            ensure()
+            val root = authorizedRoot("phone_gesture", expectedPackage)
+            if (windowId != null && root.windowId != windowId) throw ToolFailure("APP_CHANGED", text(R.string.err_app_mismatch))
+            windowId = root.windowId
+            val display = getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
+            val window = Rect().also(root::getBoundsInScreen)
+            if (plan.paths.any { path -> path.any { !display.contains(it.x, it.y) || !window.contains(it.x, it.y) } }) {
+                throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_coordinates_outside_window))
+            }
+            ensure()
+        }
+        val starts = plan.paths.map { points -> Path().apply { moveTo(points.first().x.toFloat(), points.first().y.toFloat()) } }
+        val paths = plan.paths.mapIndexed { i, points ->
+            Path(starts[i]).apply { points.drop(1).forEach { lineTo(it.x.toFloat(), it.y.toFloat()) } }
+        }
+        val holds = if (plan.holdMs > 0) starts.map { GestureDescription.StrokeDescription(it, 0, plan.holdMs, true) } else emptyList()
+        runTouchGesture(holds.isNotEmpty(), ::verify) { phase, complete ->
+            try {
+                val gesture = GestureDescription.Builder()
+                for (i in paths.indices) {
+                    val stroke = when (phase) {
+                        TouchPhase.HOLD -> holds[i]
+                        TouchPhase.MOVE -> holds.getOrNull(i)?.continueStroke(paths[i], 0, plan.durationMs, false)
+                            ?: GestureDescription.StrokeDescription(paths[i], 0, plan.durationMs)
+                        TouchPhase.RELEASE -> holds[i].continueStroke(starts[i], 0, 1, false)
+                    }
+                    gesture.addStroke(stroke)
+                }
+                val accepted = dispatchGesture(gesture.build(), object : GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) = complete(true)
+                    override fun onCancelled(gestureDescription: GestureDescription?) = complete(false)
+                }, null)
+                if (accepted) invalidate()
+                else if (phase == TouchPhase.RELEASE) android.util.Log.w("PhoneGesture", "Android rejected pointer release")
+                accepted
+            } catch (error: RuntimeException) {
+                if (phase != TouchPhase.RELEASE) throw error
+                android.util.Log.w("PhoneGesture", "Pointer release failed: ${error.javaClass.simpleName}")
+                false
+            }
+        }
+        return JSONObject().put("accepted", true).put("path", "accessibility")
     }
     private fun checkPoint(root: AccessibilityNodeInfo, x: Int, y: Int) {
         if (!Rect().also(root::getBoundsInScreen).contains(x, y)) throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_coordinates_outside_window))

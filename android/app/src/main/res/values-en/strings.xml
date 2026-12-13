@@ -52,6 +52,9 @@
     <string name="call_tap">Tap</string>
     <string name="call_hold">Hold</string>
     <string name="call_swipe">Swipe</string>
+    <string name="call_gesture">Gesture</string>
+    <string name="call_drag">Drag</string>
+    <string name="call_two_fingers">Two-finger gesture</string>
     <string name="call_input">Type</string>
     <string name="call_back">Back</string>
     <string name="call_key">Key</string>
@@ -146,6 +149,8 @@
     <string name="tool_tap_detail">Tap or long-press a control or screen coordinate in an authorized app.</string>
     <string name="tool_swipe">phone_swipe · Swipe</string>
     <string name="tool_swipe_detail">Perform a swipe gesture in an authorized app.</string>
+    <string name="tool_gesture">phone_gesture · Compound gestures</string>
+    <string name="tool_gesture_detail">Press and drag, follow a path, or pinch to zoom in an authorized app. Requires accessibility.</string>
     <string name="tool_input">phone_input · Input</string>
     <string name="tool_input_detail">Write text to an editable control in an authorized app.</string>
     <string name="tool_back">phone_back · Back</string>
