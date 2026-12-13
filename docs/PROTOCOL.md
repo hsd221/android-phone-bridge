@@ -140,13 +140,13 @@ Bridge 将来自 MCP 的工具调用封装为 JSON 请求包发送给手机端�
 
 - **时间戳与超时**：使用毫秒级 Unix 时间戳。默认超时为 30 秒（最长不超过 60 秒）。
 - **调度语义**：
-  - **严格串行**：手机端最多排队 8 个请求，所有动作按顺序串行执行。
+  - **请求间串行**：手机端最多接受 8 个在途请求。批次占一个位置，执行期间不会插入其他请求。写操作始终串行，只有同一批次中明确选择并行的独立读取可以重叠。
   - **去重与校验**：手机端维护近期请求 ID 列表防重放；在真正执行前，会再次核验权限、暂停状态以及请求是否已超时（`expiresAt`）。
   - **UI 快照有效性**：`phone_ui` 返回的节点编号（`nodeId`）仅对当前快照有效。一旦发生界面跳变、手势操作或网络重连，旧 `nodeId` 立即失效。
 
 ### 2. 工具列表与坐标体系
 
-协议目前支持 20 项核心工具（具体参数详见 `bridge/src/protocol.ts`）：
+协议目前支持 21 项核心工具（具体参数详见 `bridge/src/protocol.ts`）：
 
 - `phone_status`：查询设备连接状态、Android 系统版本、两级暂停标志、逐工具权限、按应用授权清单及 Shizuku 运行状态。`tools` 是以 `phone_*` 为键的逐项授权结果；`capabilities` 作为旧客户端兼容字段保留。`appVersion` 与 `appVersionCode` 标识手机 APK 版本，便于确认升级；`screen` 包含亮屏、键盘锁、设备锁与首解状态；`unlock` 包含独立授权、是否配置本地凭据、是否阻止重试及固定的最近尝试状态，不包含凭据、节点或屏幕内容。
 - `phone_device_info`：返回型号、Android 版本、安全补丁、电量、充电状态、屏幕尺寸、密度、语言与时区。
@@ -164,10 +164,11 @@ Bridge 将来自 MCP 的工具调用封装为 JSON 请求包发送给手机端�
 - `phone_open_app`：启动指定包名的应用。
 - `phone_tap`：指定最新 UI 的 `nodeId`、精确目标 `target` 或屏幕物理坐标 `x`、`y`（三选一），可选 `durationMs` 为 50–2000 毫秒，默认 50。坐标模式按持续时间派发手势，ADB 路径用同点滑动实现长按；节点模式在持续时间至少 500 毫秒时请求 `ACTION_LONG_CLICK`，其余请求 `ACTION_CLICK`。节点动作由应用处理，不保证精确持续时间；不支持对应动作的节点返回 `ACTION_UNAVAILABLE`。
 - `phone_swipe`：指定起始与终点坐标模拟滑动。
-- `phone_gesture`：必填 `packageName` 与 `path`，可选第二根手指的同步轨迹 `secondPath`。每条轨迹包含 2–16 个 `[x,y]` 物理像素点，必须移动，两指起点须不同。先原地按住 `holdMs`（0–2000，默认 0 毫秒），再用 `durationMs`（100–3000，默认 400 毫秒）沿轨迹移动并抬起。例如 `{"packageName":"com.example.app","path":[[80,250],[80,400],[250,400]],"holdMs":650}`。需独立工具授权与无障碍服务。开始和续接前均检查前台、可见窗口操作权限及全部坐标。长按后取消或复核失败只尝试原地抬起，结果未知时不得重试。
+- `phone_gesture` 必填 `packageName` 与 `path`，可选第二根手指的同步轨迹 `secondPath`。每条轨迹包含 2–16 个 `[x,y]` 物理像素点，必须移动，两指起点须不同。先原地按住 `holdMs`（0–2000，默认 0 毫秒），再用 `durationMs`（100–3000，默认 400 毫秒）沿轨迹移动并抬起。例如 `{"packageName":"com.example.app","path":[[80,250],[80,400],[250,400]],"holdMs":650}`。需独立工具授权与无障碍服务。开始和续接前均检查前台、可见窗口操作权限及全部坐标。长按后取消或复核失败只尝试原地抬起，结果未知时不得重试。
 - `phone_input`：向 `nodeId` 或 `target` 指定的可编辑控件输入字符。省略两者时使用当前焦点，不自动提交。
 - `phone_back`：触发系统物理返回键。
 - `phone_key`：`key` 仅允许 `HOME`、`BACK`、`ENTER`、`TAB`；可选 `packageName` 用于断言预期前台应用。省略包名时按实际前台执行，适合已授权的系统弹窗，不受原应用包名变化影响。所有可见窗口仍须获得操作授权，锁屏和桥接设置仍不可操作，并且必须启用无障碍服务以核验窗口。Shizuku 可用时发送固定按键；无障碍回退使用全局 Home/Back、非密码可编辑焦点的 IME Enter、或向前移动输入焦点，缺少适用焦点时明确拒绝。ENTER 可能提交表单；调用后重新观察 UI。
+- `phone_batch` 将多步操作或独立读取合并为一个手机请求，参数及部分失败语义见下文。
 
 ### 3. 精简返回与控件定位
 
@@ -187,11 +188,34 @@ Bridge 将来自 MCP 的工具调用封装为 JSON 请求包发送给手机端�
 
 `query`、`target` 为 1–200 个字符，不能全为空白。读屏带 `query`、点击或输入带 `target` 时可用 `waitMs`（0–5000，默认 0 毫秒）等待界面出现。只重复观察，不重复动作。普通查询无匹配返回空列表，显式等待超时或精确目标不存在返回 `UI_NOT_FOUND`。
 
-### 4. 执行路径与状态
+### 4. 批量调用
+
+`phone_batch` 通过一次 MCP 调用和一个 WebSocket 请求执行 1–8 步。每步使用已有工具名 `tool` 和可选的 `args`，省略即空对象。批次的 `packageName` 为接受包名的操作提供默认值，单步可覆盖它。支持精简的读取默认使用 `compact: true`，需要完整数据时在该步指定 `compact: false`。
+
+默认 `mode` 为 `sequence`。以下参数依次启动应用、等待输入框、输入文字并读取当前页面。控件文字和资源 ID 需按实际应用指定。
+
+```json
+{
+  "packageName": "com.example.app",
+  "steps": [
+    {"tool": "phone_open_app"},
+    {"tool": "phone_input", "args": {"target": "com.example.app:id/search", "text": "示例", "waitMs": 3000}},
+    {"tool": "phone_ui", "args": {"actionableOnly": true, "maxNodes": 30}}
+  ]
+}
+```
+
+- Bridge 和手机都会在**执行前检查全部参数**。手机先检查整批所需工具和显式包名的授权，再在每步执行时重新核验授权、暂停、连接和期限。批次没有额外授权开关。禁止嵌套，`phone_lock` 和 `phone_unlock` 须单独调用。批次内已有读屏或操作后，后续步骤不能再使用预先取得的 `nodeId`，可改用 `target`。
+- **顺序模式遇到第一个错误立即停止**，已完成的动作不会回滚。每步可在 `args` 外指定 `delayMs`（0–5000 毫秒）延迟开始。优先用 `target` 或 `query` 配合 `waitMs` 等待页面条件。各步共用原请求期限，排队、延迟和等待均计时，固定延迟已耗尽剩余时间时拒绝启动批次。
+- **并行读取**可同时观察不同信息，例如 `{"mode":"parallel","steps":[{"tool":"phone_status"},{"tool":"phone_device_info"},{"tool":"phone_ui"}]}`。每种读取工具最多一次，不能含操作或 `delayMs`。通过预检后，单项读取失败仍会收集其他项的结果。各项可能在不同时间采样。
+- **每批最多一次二进制读取**，可选 `phone_screenshot` 或 `phone_media_read`，两者不能同时出现。读取数据累计预算为 10 MiB，按手机端序列化后的 UTF-8 字节计算。超限步骤返回 `RESULT_TOO_LARGE`。MCP 将二进制内容单独输出一次，对应步骤只保留文本元数据。
+- **成功时** `data.results` 按输入顺序返回各步的 `{ok, data}`。运行中出现错误时顶层为 `ok: false`，MCP 标记 `isError`。`error.step` 从 1 开始，指出按输入顺序首个失败步骤。`error.results` 保留已返回的各项结果，失败项为 `{ok: false, error}`。预检拒绝、取消、超时或断线时可能没有逐项回执。操作结果未知会标记 `outcomeUnknown: true`。先观察设备状态，不要自动重放整批或已执行的动作。
+
+### 5. 执行路径与状态
 
 坐标点击与长按、滑动、无节点文本输入、返回和通用按键会先使用受限的 ADB 等效输入通道（非 Root Shizuku shell UID 2000）；通道在动作开始前不可用时才回退到无障碍。节点操作、无法安全编码的多行输入和已开始但结果不明的动作不会换路重放。`phone_status.permissions` 与设置页显示 `adbInput`、`notificationAccess`、`mediaImages` 和 `mediaVideos` 的实际状态。
 
-`phone_status` 的响应还包含 `bridge: {version, protocol, supportedTools}`，分别标识运行中服务端的版本、协议和工具名。注册不代表手机已支持或授权工具，仍须结合 APK 版本及手机 `tools` 检查。手机离线时，状态查询仍成功返回 `connected: false` 与 `bridge`，省略不可取得的手机状态字段。
+完整模式下 `phone_status.batch` 提供 `maxSteps` 和 `parallelReads`，表示手机端具备批量执行能力。`phone_status` 的完整响应还包含 `bridge: {version, protocol, supportedTools}`，分别标识运行中服务端的版本、协议和工具名。注册不代表手机已支持或授权工具，仍须结合 APK 版本及手机 `tools` 检查。手机离线时，状态查询仍成功返回 `connected: false` 与 `bridge`，省略不可取得的手机状态字段。
 
 `unlock.lastAttempt` 为 `null` 或包含以下六个固定状态字段的对象：`stage`（`checking`、`waking`、`waiting_for_bouncer`、`waiting_for_keyguard`、`revealing`、`preflight`、`entering_credential`、`verifying`）、`outcome`（`RUNNING`、`SUCCESS` 或解锁/权限/取消错误码）、`systemDismiss`（`not_requested`、`wake_only`、`system`）、`revealAttempted`、`credentialAttempted` 与 `reason`。`reason` 为 `none`、`unrecognized`、`container_unavailable`、`entry_unavailable`、`entry_not_protected`、`entry_not_editable`、`entry_not_empty`、`entry_empty_state_unknown`、`digit_control_unavailable`、`confirm_control_unavailable`、`auto_confirm_unverified`、`password_action_unavailable` 、`pattern_bounds_invalid`、`back_control_missing`、`back_control_hidden`、`back_control_disabled`、`back_control_ambiguous` 或 `back_control_not_actionable`。它只存在手机进程内存中，关闭解锁授权或解除配对时清空；不包含错误正文、节点内容、输入长度与凭据。
 
@@ -278,6 +302,7 @@ Bridge 可主动发送取消消息：
 | `CAPABILITY_DENIED` | 请求对应的工具权限（如 `phone_location`、`phone_screenshot`）未开启。 |
 | `APP_DENIED` | 目标应用包名未加入用户的读取或操作白名单。 |
 | `APP_CHANGED` | 预期操作的前台应用在动作触发瞬间发生了切换。 |
+| `RESULT_TOO_LARGE` | 批次读取数据超出累计上限，请缩小查询范围或分页。 |
 | `UI_NOT_FOUND` | 没有找到精确目标，或等待界面匹配超时。 |
 | `AMBIGUOUS_TARGET` | 存在多个匹配目标，请读取当前界面并指定节点编号。 |
 | `UI_TRUNCATED` | 无法验证目标唯一性，请读取当前界面并指定节点编号。 |

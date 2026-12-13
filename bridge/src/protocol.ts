@@ -18,7 +18,7 @@ const mediaUri = z.string().max(80).regex(mediaUriPattern).refine(value => {
   const match = mediaUriPattern.exec(value);
   return match?.[0] === value && BigInt(match[2]!) <= 9223372036854775807n;
 }, 'Media ID must fit a positive signed 64-bit integer');
-export const toolInputs = {
+const singleInputs = {
   phone_status: z.object({ compact }).strict(),
   phone_device_info: z.object({}).strict(),
   phone_apps: z.object({ includeSystem: z.boolean().default(false), query, compact,
@@ -54,33 +54,82 @@ export const toolInputs = {
   phone_back: z.object({ packageName }).strict(),
   phone_key: z.object({ key: z.enum(['HOME', 'BACK', 'ENTER', 'TAB']), packageName: packageName.optional() }).strict(),
 } as const;
+type SingleTool = keyof typeof singleInputs;
+const operationTools = new Set<SingleTool>(['phone_unlock', 'phone_lock', 'phone_open_app', 'phone_tap', 'phone_swipe',
+  'phone_gesture', 'phone_input', 'phone_back', 'phone_key', 'phone_set_clipboard']);
+const batchTools = (Object.keys(singleInputs) as SingleTool[]).filter(name => name !== 'phone_lock' && name !== 'phone_unlock');
+const batchInput = z.object({
+  mode: z.enum(['sequence', 'parallel']).default('sequence'),
+  packageName: packageName.optional(),
+  steps: z.array(z.object({ tool: z.enum(batchTools), args: z.record(z.string(), z.unknown()).optional(),
+    delayMs: z.number().int().min(0).max(5000).optional() }).strict()).min(1).max(8),
+}).strict().superRefine((batch, ctx) => {
+  if (batch.steps.length > 8) return;
+  const seen = new Set<SingleTool>();
+  let binary = false;
+  let stale = false;
+  for (const [i, step] of batch.steps.entries()) {
+    const { tool } = step;
+    const schema = singleInputs[tool];
+    const reject = (message: string) => ctx.addIssue({ code: 'custom', path: ['steps', i], message });
+    if (batch.mode === 'parallel' && (operationTools.has(tool) || seen.has(tool) || step.delayMs !== undefined)) {
+      reject('Parallel steps must be distinct reads without delayMs');
+    }
+    seen.add(tool);
+    if (tool === 'phone_media_read' || tool === 'phone_screenshot') {
+      if (binary) reject('Use at most one binary result per batch');
+      binary = true;
+    }
+    const args = { ...(batch.packageName && 'packageName' in schema.shape ? { packageName: batch.packageName } : {}), ...step.args };
+    if (stale && 'nodeId' in args) reject('Use target after a UI read or operation');
+    if (tool === 'phone_ui' || operationTools.has(tool)) stale = true;
+    const parsed = schema.safeParse(args);
+    if (!parsed.success) {
+      const issue = parsed.error.issues[0]!;
+      ctx.addIssue({ code: 'custom', path: ['steps', i, 'args', ...issue.path],
+        message: issue.code === 'unrecognized_keys' ? 'Unknown argument' : issue.message });
+    }
+  }
+});
+export type BatchArgs = z.infer<typeof batchInput>;
+export const toolInputs = { ...singleInputs, phone_batch: batchInput } as const;
 export type ToolName = keyof typeof toolInputs;
+// 仅用于已通过对应 schema 校验的参数，空对象工具的推断类型也允许用任意字符串索引。
+export function isBatchInput(args: z.infer<(typeof toolInputs)[ToolName]>): args is BatchArgs {
+  return 'steps' in args && Array.isArray(args.steps);
+}
 export const toolDescriptions: Record<ToolName, string> = {
-  phone_status: 'Check connectivity, pause, screen, grants and Bridge tools. compact: connectivity, pause and screen only.',
+  phone_status: 'Check connection, pause and screen. Omit compact for grants, batch support and Bridge tools.',
   phone_device_info: 'Read model, Android, battery, display, locale and time zone.',
-  phone_apps: 'Find launchable apps by label/package substring. compact: names and packages. Page with nextOffset.',
+  phone_apps: 'Search launchable apps by label/package substring. compact skips versions. Use nextOffset as offset.',
   phone_notifications: 'Read authorized notifications. compact keeps app, time and text.',
   phone_clipboard: 'Read clipboard text while unlocked. CLIPBOARD_UNAVAILABLE may mean empty or access denied.',
   phone_set_clipboard: 'Replace clipboard text.',
-  phone_media: 'List recent shared media. compact omits paths and type; use uri for phone_media_read.',
+  phone_media: 'List recent media for phone_media_read. compact omits paths and type.',
   phone_media_read: 'Read a phone_media URI as an image or binary resource. Separate grant required. Oversize files fail.',
   phone_unlock: 'Unlock with local credentials only. Requires opt-in. Never retry automatically.',
   phone_lock: 'Request lock with separate grant. Check phone_status.screen for completion. Never replay uncertain actions.',
-  phone_location: 'Request current location; may be approximate.',
-  phone_ui: 'Read authorized UI. query matches text, description or viewId substring; waitMs waits for a match. compact omits defaults. IDs expire on next read, change or reconnect.',
+  phone_location: 'Get current location (possibly approximate).',
+  phone_ui: 'Read UI. query matches text, description or viewId substrings. waitMs waits for matches. compact omits defaults. IDs expire on reread, change or reconnect.',
   phone_screenshot: 'Capture authorized screen. Divide image x,y by scaleX,scaleY for physical pixels.',
   phone_open_app: 'Launch an authorized app.',
-  phone_tap: 'Tap by nodeId, physical x+y or unique exact target (text, description or viewId; needs phone_ui). Node long press starts at 500 ms.',
+  phone_tap: 'Tap by nodeId, physical x+y or unique exact target (text, description or viewId). target needs phone_ui and supports waitMs. Hold nodes for ≥500 ms to long-press.',
   phone_swipe: 'Swipe in physical screen pixels.',
   phone_gesture: 'Trace [x,y] pixels continuously. holdMs for dragging, secondPath for pinch/zoom. Needs accessibility and its own grant.',
   phone_input: 'Set text without submitting. Use focus, nodeId or unique exact target as in phone_tap.',
   phone_back: 'Go back from the expected foreground app.',
   phone_key: 'Send a key. packageName asserts the foreground app. All windows need operation access. ENTER may submit.',
+  phone_batch: 'Share packageName across steps. Sequence stops on error. delayMs precedes a step. Parallel allows distinct reads only. One binary max. Reads default compact. Never replay.',
 };
+const errorFields = { code: z.string().max(80), message: z.string().max(1000), outcomeUnknown: z.boolean().optional() };
+const success = z.object({ ok: z.literal(true), data: z.unknown() }).strict();
+const batchResults = z.object({ results: z.array(z.discriminatedUnion('ok', [
+  success.extend({ data: z.record(z.string(), z.unknown()) }), z.object({ ok: z.literal(false), error: z.object(errorFields).strict() }).strict(),
+])).min(1).max(8) }).strict();
 export const resultSchema = z.discriminatedUnion('ok', [
-  z.object({ ok: z.literal(true), data: z.unknown() }).strict(),
-  z.object({ ok: z.literal(false), error: z.object({ code: z.string().max(80), message: z.string().max(1000),
-    outcomeUnknown: z.boolean().optional() }).strict() }).strict(),
+  success,
+  z.object({ ok: z.literal(false), error: z.object({ ...errorFields,
+    step: z.number().int().min(1).max(8).optional(), results: batchResults.shape.results.optional() }).strict() }).strict(),
 ]);
 export type ToolResult = z.infer<typeof resultSchema>;
 export function invalidArguments(error: z.ZodError): ToolResult {
@@ -89,11 +138,46 @@ export function invalidArguments(error: z.ZodError): ToolResult {
     const reason = issue.code === 'unrecognized_keys' ? 'Unknown argument' : issue.message;
     return field ? `${field}: ${reason}` : reason;
   });
-  return failure('INVALID_ARGUMENT', messages.join('; ').slice(0, 500));
+  const [key, index] = error.issues[0]?.path ?? [];
+  const step = key === 'steps' && typeof index === 'number' && index < 8 ? { step: index + 1 } : {};
+  return { ok: false, error: { code: 'INVALID_ARGUMENT', message: messages.join('; ').slice(0, 500), ...step } };
 }
 export function failure(code: string, message: string, outcomeUnknown = false): ToolResult {
   return { ok: false, error: { code, message, ...(outcomeUnknown ? { outcomeUnknown } : {}) } };
 }
 export function isTool(name: string): name is ToolName { return Object.hasOwn(toolInputs, name); }
-export const isOperation = (name: ToolName) => ['phone_unlock', 'phone_lock', 'phone_open_app', 'phone_tap', 'phone_swipe', 'phone_gesture', 'phone_input', 'phone_back', 'phone_key', 'phone_set_clipboard'].includes(name);
+export function isOperation(name: ToolName, args?: unknown): boolean {
+  if (name !== 'phone_batch') return operationTools.has(name);
+  // 目录保守标为操作；请求断开时仅对实际含操作的批次标记结果未知。
+  const steps = (args as BatchArgs | undefined)?.steps;
+  return !Array.isArray(steps) || steps.some(step => !step || !Object.hasOwn(singleInputs, step.tool) || operationTools.has(step.tool));
+}
 export const bridgeInfo = () => ({ version: BRIDGE_VERSION, protocol: PROTOCOL_VERSION, supportedTools: Object.keys(toolInputs) });
+
+/** 将结果与原始步骤一一对应。顺序调用只允许成功前缀和首个失败，并发读取必须有完整回执。 */
+export function mapBatchResult(batch: BatchArgs, result: ToolResult,
+  project: (step: BatchArgs['steps'][number], data: Record<string, unknown>) => Record<string, unknown> | undefined): ToolResult {
+  const invalid = () => failure('BRIDGE_PROTOCOL_ERROR', 'Invalid batch response. Do not repeat actions', isOperation('phone_batch', batch));
+  if (!result.ok && !result.error.results) return (result.error.step ?? 0) > batch.steps.length ? invalid() : result;
+  const parsed = batchResults.safeParse(result.ok ? result.data : { results: result.error.results });
+  if (!parsed.success) return invalid();
+  const { results } = parsed.data;
+  const failed = results.findIndex(item => !item.ok);
+  if (result.ok) {
+    if (failed >= 0) return invalid();
+  } else {
+    const item = results[failed];
+    if (!item || item.ok || result.error.step !== failed + 1 || result.error.code !== item.error.code) return invalid();
+  }
+  const expected = result.ok || batch.mode === 'parallel' ? batch.steps.length : failed + 1;
+  if (results.length !== expected || results.length > batch.steps.length) return invalid();
+  for (const [index, item] of results.entries()) {
+    if (!item.ok) continue;
+    const data = project(batch.steps[index]!, item.data);
+    if (!data) return invalid();
+    item.data = data;
+  }
+  if (result.ok) return { ok: true, data: { results } };
+  const unknown = results.some(item => !item.ok && item.error.outcomeUnknown);
+  return { ok: false, error: { ...result.error, results, ...(unknown ? { outcomeUnknown: true } : {}) } };
+}

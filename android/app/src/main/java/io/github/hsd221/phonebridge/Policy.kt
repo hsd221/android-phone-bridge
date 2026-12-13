@@ -30,7 +30,7 @@ object BridgeTools {
     fun capabilitiesFor(tools: Set<String>) = tools.mapNotNull(::capability).toSet()
 }
 data class AppAccess(val read: Boolean = false, val operate: Boolean = false)
-class ToolFailure(val code: String, override val message: String, val outcomeUnknown: Boolean = false) : Exception(message)
+class ToolFailure(val code: String, override val message: String, val outcomeUnknown: Boolean = false, val step: Int? = null) : Exception(message)
 
 data class AccessPolicy(
     val pausedAll: Boolean = false,

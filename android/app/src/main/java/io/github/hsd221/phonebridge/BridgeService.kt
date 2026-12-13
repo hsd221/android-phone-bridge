@@ -183,54 +183,83 @@ class BridgeService : Service() {
     private fun accept(message: JSONObject, webSocket: WebSocket, identity: PhoneIdentity) {
         val id = message.optString("id")
         val tool = message.optString("tool")
+        val args = message.getJSONObject("args")
+        val batch: ToolBatch?
         try {
             gate!!.accept(id, message.getString("deviceId"), message.getInt("protocol"), message.getLong("issuedAt"), message.getLong("expiresAt"))
             if (jobs.size >= 8) throw ToolFailure("BUSY", getString(R.string.request_queue_full))
-            prefs.policy().requireTool(tool)
-        } catch (failure: ToolFailure) { sendResult(webSocket, identity, id, error(failure.code, failure.message)); return }
+            batch = if (tool == "phone_batch") ToolBatch.parse(args) else null
+            if (batch == null) prefs.policy().requireTool(tool) else batch.authorize(prefs.policy(), packageName)
+        } catch (failure: ToolFailure) {
+            sendResult(webSocket, identity, id, toolError(failure.code, failure.message, step = failure.step))
+            return
+        }
         val acceptedEpoch = epoch.get()
         val deadline = message.getLong("expiresAt")
-        val args = message.getJSONObject("args")
-        var started = false
-        val operation = tool in BridgeTools.operations
+        var operationStarted = false
         val target = CallTarget()
         var outcome = CallOutcome.CANCELLED
         var summary: CallSummary? = null
         val job = scope.launch(start = CoroutineStart.LAZY) {
-            val ensure = {
+            val ensure: () -> Unit = {
                 coroutineContext.ensureActive()
                 if (epoch.get() != acceptedEpoch || socket !== webSocket || !connected) throw ToolFailure("CANCELLED", getString(R.string.connection_or_auth_changed))
                 if (System.currentTimeMillis() >= deadline) throw ToolFailure("EXPIRED", getString(R.string.request_expired))
-                prefs.policy().requireTool(tool)
+                if (batch == null) prefs.policy().requireTool(tool)
             }
             val result = try {
                 withTimeout((deadline - System.currentTimeMillis()).coerceAtLeast(1)) {
                     mutex.withLock {
-                        ensure(); started = true
-                        JSONObject().put("ok", true).put("data", tools.execute(tool, args, target, ensure))
+                        ensure()
+                        if (batch != null) {
+                            batch.authorize(prefs.policy(), packageName)
+                            batch.checkDeadline(deadline - System.currentTimeMillis())
+                            executeBatch(id, batch, ensure) { operationStarted = true }
+                        } else {
+                            operationStarted = tool in BridgeTools.operations
+                            JSONObject().put("ok", true).put("data", tools.execute(tool, args, target, ensure))
+                        }
                     }
                 }
-            } catch (failure: ToolFailure) { error(failure.code, failure.message, failure.outcomeUnknown) }
-            catch (_: kotlinx.coroutines.TimeoutCancellationException) { error("TIMEOUT", getString(R.string.request_timed_out), operation && started) }
-            catch (_: CancellationException) { error("CANCELLED", getString(R.string.request_cancelled), operation && started) }
-            catch (_: SecurityException) { error("PERMISSION_REQUIRED", getString(R.string.android_permission_denied), operation && started) }
-            catch (_: Exception) { error("EXECUTION_FAILED", getString(R.string.tool_execution_failed), operation && started) }
+            } catch (failure: ToolFailure) {
+                toolError(failure.code, failure.message, failure.outcomeUnknown || (batch != null && operationStarted), failure.step)
+            } catch (_: kotlinx.coroutines.TimeoutCancellationException) { toolError("TIMEOUT", getString(R.string.request_timed_out), operationStarted) }
+            catch (_: CancellationException) { toolError("CANCELLED", getString(R.string.request_cancelled), operationStarted) }
+            catch (_: SecurityException) { toolError("PERMISSION_REQUIRED", getString(R.string.android_permission_denied), operationStarted) }
+            catch (_: Exception) { toolError("EXECUTION_FAILED", getString(R.string.tool_execution_failed), operationStarted) }
             outcome = CallOutcome.fromResult(result)
             sendResult(webSocket, identity, id, result)
-            if (outcome == CallOutcome.FINISHED) {
-                try { summary = target.summary(this@BridgeService, tool, args) }
-                catch (error: RuntimeException) {
-                    android.util.Log.w("BridgeService", "Tool notification detail unavailable: ${error.javaClass.simpleName}")
-                }
-            }
+            if (batch == null && outcome == CallOutcome.FINISHED) summary = callSummary(target, tool, args)
         }
         jobs[id] = job
-        job.invokeOnCompletion { jobs.remove(id); callNotifications.finish(id, outcome, summary) }
-        callNotifications.begin(id, tool)
+        job.invokeOnCompletion { jobs.remove(id); if (batch == null) callNotifications.finish(id, outcome, summary) }
+        if (batch == null) callNotifications.begin(id, tool)
         job.start()
     }
-    private fun error(code: String, message: String, unknown: Boolean = false) = JSONObject().put("ok", false)
-        .put("error", JSONObject().put("code", code).put("message", message).apply { if (unknown) put("outcomeUnknown", true) })
+
+    private suspend fun executeBatch(id: String, batch: ToolBatch, ensure: () -> Unit, onOperation: () -> Unit): JSONObject {
+        val targets = List(batch.steps.size) { CallTarget() }
+        fun finish(index: Int, result: JSONObject?) {
+            val step = batch.steps[index]
+            val outcome = result?.let(CallOutcome::fromResult) ?: if (step.operation) CallOutcome.UNKNOWN else CallOutcome.CANCELLED
+            val summary = if (outcome == CallOutcome.FINISHED) callSummary(targets[index], step.tool, step.args) else null
+            callNotifications.finish("$id:$index", outcome, summary)
+        }
+        return batch.execute(ensure, ::finish) { index, step ->
+            val check = { ensure(); step.authorize(prefs.policy(), packageName) }
+            check()
+            callNotifications.begin("$id:$index", step.tool, running = true)
+            if (step.operation) onOperation()
+            tools.execute(step.tool, step.args, targets[index], check)
+        }
+    }
+
+    private fun callSummary(target: CallTarget, tool: String, args: JSONObject): CallSummary? = try {
+        target.summary(this, tool, args)
+    } catch (error: RuntimeException) {
+        android.util.Log.w("BridgeService", "Tool notification detail unavailable: ${error.javaClass.simpleName}")
+        null
+    }
     private fun sendResult(webSocket: WebSocket, identity: PhoneIdentity, id: String, result: JSONObject) {
         if (webSocket === socket && connected && prefs.identity == identity) webSocket.send(JSONObject().put("type", "result").put("id", id).put("deviceId", identity.deviceId).put("result", result).toString())
     }

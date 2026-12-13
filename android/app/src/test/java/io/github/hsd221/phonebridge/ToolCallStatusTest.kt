@@ -34,6 +34,26 @@ class ToolCallStatusTest {
         assertEquals("phone_location", calls.currentTool)
     }
 
+    @Test fun parallelResultsStayVisibleEvenWhenAnotherRequestIsQueued() {
+        val calls = ToolCallStatus()
+        calls.begin("queued", "phone_back")
+        calls.begin("slow", "phone_location", running = true)
+        calls.begin("fast", "phone_ui", running = true)
+        assertEquals("phone_location", calls.currentTool)
+        assertEquals(listOf("phone_location", "phone_ui"), calls.visible.map { it.tool })
+        calls.finish("fast", CallOutcome.FAILED)
+        assertEquals(CallOutcome.FAILED, calls.visible.last().outcome)
+        calls.finish("queued", CallOutcome.CANCELLED)
+        calls.finish("slow", CallOutcome.FINISHED)
+        assertEquals(listOf("phone_location", "phone_ui"), calls.visible.map { it.tool })
+        assertEquals(CallOutcome.FAILED, calls.visible.last().outcome)
+        calls.begin("old", "phone_ui", running = true)
+        calls.clear()
+        calls.begin("new", "phone_status")
+        assertEquals("phone_status", calls.currentTool)
+        assertFalse(calls.finish("old"))
+    }
+
     @Test fun duplicateIdsAndLateCompletionsDoNotInflateTheCount() {
         val calls = ToolCallStatus()
         calls.begin("same", "phone_ui")

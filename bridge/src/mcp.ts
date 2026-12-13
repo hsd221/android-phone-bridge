@@ -2,7 +2,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError,
   type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { BRIDGE_VERSION, invalidArguments, isOperation, isTool, toolDescriptions, toolInputs,
+import { BRIDGE_VERSION, failure, invalidArguments, isBatchInput, isOperation, isTool, mapBatchResult, toolDescriptions, toolInputs,
   type ToolName, type ToolResult } from './protocol.js';
 
 export type Caller = (tool: ToolName, args: unknown, signal?: AbortSignal) => Promise<ToolResult>;
@@ -23,30 +23,46 @@ export function createMcpServer(call: Caller) {
     const tool = params.name;
     if (!isTool(tool)) throw new McpError(ErrorCode.InvalidParams, 'Unknown phone tool');
     const input = toolInputs[tool].safeParse(params.arguments ?? {});
-    if (!input.success) return content(tool, invalidArguments(input.error));
-    return content(tool, await call(tool, input.data, extra.signal));
+    if (!input.success) return content(invalidArguments(input.error));
+    const result = await call(tool, input.data, extra.signal);
+    const blocks: CallToolResult['content'] = [];
+    if (isBatchInput(input.data)) {
+      const reply = mapBatchResult(input.data, result, (step, data) => appendBinary(blocks, step.tool, data));
+      return content(reply, reply.ok || reply.error.results ? blocks : []);
+    }
+    if (!result.ok || !isBinary(tool)) return content(result);
+    const metadata = appendBinary(blocks, tool, result.data);
+    return metadata ? content({ ok: true, data: metadata }, blocks)
+      : content(failure('BRIDGE_PROTOCOL_ERROR', 'Invalid binary result'));
   });
   return server;
 }
 
-function content(tool: ToolName, result: ToolResult): CallToolResult {
-  if (tool === 'phone_screenshot' && result.ok) {
-    const data = result.data as { base64?: unknown; mimeType?: unknown } | null;
-    if (data && typeof data.base64 === 'string' && data.mimeType === 'image/png') {
-      const { base64: _base64, ...metadata } = data;
-      return { content: [{ type: 'image' as const, data: data.base64, mimeType: 'image/png' },
-        { type: 'text' as const, text: JSON.stringify({ ok: true, data: metadata }) }], isError: false };
+function isBinary(tool: ToolName) {
+  return tool === 'phone_screenshot' || tool === 'phone_media_read';
+}
+
+function appendBinary(blocks: CallToolResult['content'], tool: ToolName, data: unknown): Record<string, unknown> | undefined {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return;
+  const row = data as Record<string, unknown>;
+  if (!isBinary(tool)) return row;
+  const { base64, ...metadata } = row;
+  const { mimeType, uri } = metadata;
+  if (typeof base64 !== 'string' || typeof mimeType !== 'string') return;
+  if (tool === 'phone_screenshot') {
+    if (mimeType !== 'image/png') return;
+    blocks.push({ type: 'image', data: base64, mimeType });
+  } else if (typeof uri === 'string') {
+    if (['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(mimeType)) {
+      blocks.push({ type: 'image', data: base64, mimeType });
+    } else {
+      blocks.push({ type: 'resource', resource: { uri, mimeType, blob: base64 } });
     }
-  }
-  if (tool === 'phone_media_read' && result.ok) {
-    const data = result.data as { base64?: unknown; mimeType?: unknown; uri?: unknown } | null;
-    if (data && typeof data.base64 === 'string' && typeof data.mimeType === 'string' && typeof data.uri === 'string') {
-      const { base64: _base64, ...metadata } = data;
-      const content = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(data.mimeType)
-        ? { type: 'image' as const, data: data.base64, mimeType: data.mimeType }
-        : { type: 'resource' as const, resource: { uri: data.uri, mimeType: data.mimeType, blob: data.base64 } };
-      return { content: [content, { type: 'text' as const, text: JSON.stringify({ ok: true, data: metadata }) }], isError: false };
-    }
-  }
-  return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], isError: !result.ok };
+  } else return;
+  return metadata;
+}
+
+function content(result: ToolResult, blocks: CallToolResult['content'] = []): CallToolResult {
+  blocks.push({ type: 'text', text: JSON.stringify(result) });
+  return { content: blocks, isError: !result.ok };
 }

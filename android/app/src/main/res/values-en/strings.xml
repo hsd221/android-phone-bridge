@@ -438,6 +438,7 @@ Go back and reopen this page.</string>
     <string name="err_target_ambiguous">Multiple controls matched. Read the screen and select one by ID.</string>
     <string name="err_target_truncated">The screen could not be fully checked. Read the screen and select a control by ID.</string>
     <string name="err_target_missing">No matching control was found. Check the screen and target name.</string>
+    <string name="err_batch_result_too_large">The batch returned too much data. Narrow the query or read fewer items at a time.</string>
     <string name="err_control_id_invalid">The control ID is no longer valid. Read the screen again.</string>
     <string name="err_control_disappeared">The control is no longer available</string>
     <string name="err_control_unavailable">The control is no longer available</string>

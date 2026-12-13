@@ -52,7 +52,7 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
             "phone_unlock" -> LocalUnlocker(service, prefs).unlock(ensure)
             "phone_lock" -> accessibility().lock(ensure)
             "phone_location" -> withTimeout(args.optLong("timeoutMs", 15000)) { location(ensure) }
-            "phone_ui" -> accessibility().queryUi(UiQuery(args), ensure).also { target.app = it.optString("packageName") }
+            "phone_ui" -> accessibility().queryUi(UiQuery(args), ensure).also { ensure(); target.app = it.optString("packageName") }
             "phone_screenshot" -> accessibility().screenshot(args.optInt("maxDimension", 1080), ensure) { target.app = it }
             "phone_tap" -> tap(args, ensure, target)
             "phone_swipe" -> swipe(args, ensure)
@@ -79,6 +79,7 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
             .put("appVersion", BuildConfig.VERSION_NAME).put("appVersionCode", BuildConfig.VERSION_CODE)
             .put("androidApi", Build.VERSION.SDK_INT)
             .put("tools", JSONObject(BridgeTools.all.associateWith { it in policy.tools }))
+            .put("batch", JSONObject().put("maxSteps", ToolBatch.MAX_STEPS).put("parallelReads", true))
             .put("capabilities", JSONObject(Capability.entries.associate { it.name.lowercase() to (it in policy.capabilities) }))
             .put("permissions", JSONObject().put("accessibility", PhoneAccessibilityService.instance != null)
                 .put("fineLocation", granted(Manifest.permission.ACCESS_FINE_LOCATION)).put("coarseLocation", granted(Manifest.permission.ACCESS_COARSE_LOCATION))
@@ -239,38 +240,31 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
     }
 
     private suspend fun tap(args: JSONObject, ensure: () -> Unit, target: CallTarget): JSONObject {
-        val accessibility = PhoneAccessibilityService.instance
         if (args.has("nodeId") || args.has("target")) return accessibility().tap(args, ensure) { target.node = it }
-        authorizeAdbOrAccessibility(accessibility, "phone_tap", args.getString("packageName"))
-        checkDisplayPoint(args.getInt("x"), args.getInt("y"))
+        val verify = inputCheck("phone_tap", args, ensure)
         val x = args.getInt("x"); val y = args.getInt("y"); val duration = args.optInt("durationMs", 50)
-        return shizukuInput(ensure) { if (duration == 50) it.tap(x, y) else it.swipe(x, y, x, y, duration) }
-            ?: (accessibility ?: throw ToolFailure("ACCESSIBILITY_UNAVAILABLE", text(R.string.err_accessibility_required))).tap(args, ensure)
+        return shizukuInput(verify) { if (duration == 50) it.tap(x, y) else it.swipe(x, y, x, y, duration) }
+            ?: accessibility().tap(args, ensure)
     }
 
     private suspend fun swipe(args: JSONObject, ensure: () -> Unit): JSONObject {
-        val accessibility = PhoneAccessibilityService.instance
-        authorizeAdbOrAccessibility(accessibility, "phone_swipe", args.getString("packageName"))
-        checkDisplayPoint(args.getInt("fromX"), args.getInt("fromY")); checkDisplayPoint(args.getInt("toX"), args.getInt("toY"))
-        return shizukuInput(ensure) { it.swipe(args.getInt("fromX"), args.getInt("fromY"), args.getInt("toX"), args.getInt("toY"), args.optInt("durationMs", 400)) }
-            ?: (accessibility ?: throw ToolFailure("ACCESSIBILITY_UNAVAILABLE", text(R.string.err_accessibility_required))).swipe(args, ensure)
+        val verify = inputCheck("phone_swipe", args, ensure)
+        return shizukuInput(verify) { it.swipe(args.getInt("fromX"), args.getInt("fromY"), args.getInt("toX"), args.getInt("toY"), args.optInt("durationMs", 400)) }
+            ?: accessibility().swipe(args, ensure)
     }
 
     private suspend fun input(args: JSONObject, ensure: () -> Unit, target: CallTarget): JSONObject {
-        val accessibility = PhoneAccessibilityService.instance
         suspend fun inputToNode() = accessibility().input(args, ensure) { target.node = it }
         if (args.has("nodeId") || args.has("target")) return inputToNode()
-        authorizeAdbOrAccessibility(accessibility, "phone_input", args.getString("packageName"))
+        val verify = inputCheck("phone_input", args, ensure)
         val textValue = args.getString("text")
         if (textValue.isEmpty() || !textValue.all { it in ' '..'~' }) return inputToNode()
-        return shizukuInput(ensure) { it.inputText(args.getString("text")) } ?: inputToNode()
+        return shizukuInput(verify) { it.inputText(textValue) } ?: inputToNode()
     }
 
     private suspend fun back(args: JSONObject, ensure: () -> Unit): JSONObject {
-        val accessibility = PhoneAccessibilityService.instance
-        authorizeAdbOrAccessibility(accessibility, "phone_back", args.getString("packageName"))
-        return shizukuInput(ensure) { it.back() }
-            ?: (accessibility ?: throw ToolFailure("ACCESSIBILITY_UNAVAILABLE", text(R.string.err_accessibility_required))).back(args, ensure)
+        val verify = inputCheck("phone_back", args, ensure)
+        return shizukuInput(verify) { it.back() } ?: accessibility().back(args, ensure)
     }
 
     private suspend fun key(args: JSONObject, ensure: () -> Unit, target: CallTarget): JSONObject {
@@ -285,13 +279,15 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
         verify()
         val key = args.getString("key")
         val result = shizukuInput(verify) { it.key(key) } ?: return accessibility.key(args, ensure)
-        accessibility.invalidate()
         return result.put("key", key)
     }
 
     private suspend fun shizukuInput(ensure: () -> Unit, action: (IAdbTools) -> Int): JSONObject? =
-        if (!prefs.shizukuEnabled) null else try { shizuku.input(action, ensure) } catch (failure: ToolFailure) {
-            if (failure.code == "SHIZUKU_UNAVAILABLE") null else throw failure
+        if (!prefs.shizukuEnabled) null else try {
+            shizuku.input(action, ensure)?.also { PhoneAccessibilityService.instance?.invalidate() }
+        } catch (failure: ToolFailure) {
+            if (failure.outcomeUnknown) PhoneAccessibilityService.instance?.invalidate()
+            if (failure.code == "SHIZUKU_UNAVAILABLE" && !failure.outcomeUnknown) null else throw failure
         } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
             // Only a pre-dispatch binding timeout can fall back. An expired or
             // cancelled parent request must never dispatch through another path.
@@ -299,13 +295,28 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
             null
         }
 
-    private fun authorizeAdbOrAccessibility(accessibility: PhoneAccessibilityService?, tool: String, packageName: String) {
-        if (accessibility != null) accessibility.authorizedRoot(tool, packageName)
-        else {
-            if (packageName == service.packageName) throw ToolFailure("APP_DENIED", text(R.string.err_app_local_only))
-            prefs.policy().requireApp(packageName, operation = true)
-            if (service.getSystemService(KeyguardManager::class.java).isKeyguardLocked) throw ToolFailure("DEVICE_LOCKED", text(R.string.err_device_locked))
+    // 绑定 Shizuku 期间前台可能已切换，真正派发前须重新核验，不能悄悄失去已有的窗口检查。
+    private fun inputCheck(tool: String, args: JSONObject, ensure: () -> Unit): () -> Unit {
+        val packageName = args.getString("packageName")
+        val hadAccessibility = PhoneAccessibilityService.instance != null
+        val verify: () -> Unit = {
+            ensure()
+            val current = PhoneAccessibilityService.instance
+            if (current != null) current.authorizedRoot(tool, packageName)
+            else {
+                if (hadAccessibility) throw ToolFailure("ACCESSIBILITY_UNAVAILABLE", text(R.string.err_accessibility_required))
+                if (packageName == service.packageName) throw ToolFailure("APP_DENIED", text(R.string.err_app_local_only))
+                prefs.policy().requireApp(packageName, operation = true)
+                if (service.getSystemService(KeyguardManager::class.java).isKeyguardLocked) throw ToolFailure("DEVICE_LOCKED", text(R.string.err_device_locked))
+            }
+            if (tool == "phone_tap") checkDisplayPoint(args.getInt("x"), args.getInt("y"))
+            if (tool == "phone_swipe") {
+                checkDisplayPoint(args.getInt("fromX"), args.getInt("fromY"))
+                checkDisplayPoint(args.getInt("toX"), args.getInt("toY"))
+            }
         }
+        verify()
+        return verify
     }
 
     private fun checkDisplayPoint(x: Int, y: Int) {
@@ -354,8 +365,9 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
         if (prefs.shizukuEnabled && shizuku.status().optBoolean("available")) {
             try {
                 return shizuku.launch(launcher.component ?: throw ToolFailure("APP_UNAVAILABLE", text(R.string.err_app_entry_invalid)), ensure)
+                    .also { PhoneAccessibilityService.instance?.invalidate() }
             } catch (failure: ToolFailure) {
-                if (failure.code != "SHIZUKU_UNAVAILABLE") throw failure
+                if (failure.code != "SHIZUKU_UNAVAILABLE" || failure.outcomeUnknown) throw failure
             }
         }
         val accessibility = accessibility()

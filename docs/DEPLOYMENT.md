@@ -247,6 +247,8 @@ Bridge 支持通过两种标准方式接入任意 MCP 客户端。
 
 通过 `phone_status.bridge` 或 `node dist/cli.js status` 返回的 `bridge` 核对运行版本、协议与 `supportedTools`。手机离线时仍可查看服务端信息；手机在线后再结合 `appVersion` 和逐工具授权 `tools` 确认设备支持。升级后的 `phone_key`、`phone_lock`、`phone_gesture` 和 `phone_media_read` 开关默认关闭，需要在手机“访问”页单独开启。媒体内容读取还需对应 Android 图片或视频权限，开启媒体列表不会自动开启内容读取；后台剪贴板读取可在“设置”启用并授权非 Root Shizuku，未获准读取时返回明确错误。
 
+使用复合手势、批量执行、查询筛选或精确控件定位时，一并升级手机 APK、常驻 Bridge 和本地 stdio 适配器。旧的单次请求可以继续使用，无需修改配对数据。先用空参数调用 `phone_status`，确认 `bridge.supportedTools` 含 `phone_batch`，并且手机返回 `batch.maxSteps`。批量调用沿用各步权限，旧手机不会自动拆分或重放请求。
+
 `TOOL_NOT_SUPPORTED_BY_BRIDGE` 表示当前常驻服务尚未注册工具，通常需要重新构建并重启；`BRIDGE_AUTH_FAILED` 与 `BRIDGE_ACCESS_DENIED` 分别表示凭证及访问检查被拒绝，和网络不可达分开报告。
 
 ---

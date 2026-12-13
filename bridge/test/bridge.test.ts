@@ -97,7 +97,8 @@ test('real MCP client lists and calls phone tools, including image content', asy
     });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${f.base}/mcp`), { requestInit: { headers: f.auth } }));
     const tools = await client.listTools();
-    assert.equal(tools.tools.length, 20);
+    assert.equal(tools.tools.length, 21);
+    assert.equal(tools.tools.find(tool => tool.name === 'phone_batch')?.annotations?.readOnlyHint, false);
     assert.equal(tools.tools.find(tool => tool.name === 'phone_gesture')?.annotations?.readOnlyHint, false);
     for (const name of ['phone_device_info', 'phone_apps', 'phone_notifications', 'phone_clipboard', 'phone_set_clipboard', 'phone_media']) {
       assert(tools.tools.some(tool => tool.name === name), `missing ${name}`);
@@ -160,6 +161,148 @@ test('a drag is one continuous operation, never synthesized from separate tap/sw
     assert.equal(JSON.parse((result.content as any[])[0].text).error.outcomeUnknown, true);
     assert.deepEqual(sent, [['phone_gesture', { ...args, durationMs: 400 }]]);
   } finally { await client.close(); await f.close(); }
+});
+
+test('HTTP and stdio send one batch under one deadline and surface the exact failed step', async () => {
+  const f = await fixture(3000);
+  const http = new Client({ name: 'batch-http', version: '1' });
+  const stdio = new Client({ name: 'batch-stdio', version: '1' });
+  try {
+    const ws = await f.connect((await f.pair()).token);
+    const configPath = join(f.config.stateFile, '..', 'config.json');
+    await writeFile(configPath, JSON.stringify({ ...f.config, port: Number(new URL(f.base).port), publicUrl: f.base }));
+    await http.connect(new StreamableHTTPClientTransport(new URL(`${f.base}/mcp`), { requestInit: { headers: f.auth } }));
+    await stdio.connect(new StdioClientTransport({ command: process.execPath,
+      args: ['--import', 'tsx', 'bridge/src/cli.ts', 'mcp', '--config', configPath] }));
+    const calls: any[] = [];
+    const args = { packageName: 'com.example.app', steps: [{ tool: 'phone_tap', args: { target: 'Submit' } },
+      { tool: 'phone_ui', args: { query: 'Saved', waitMs: 500 } }, { tool: 'phone_back' }] };
+    const failed = { code: 'UI_NOT_FOUND', message: 'Synthetic timeout' };
+    const error = { ...failed, step: 2, results: [{ ok: true, data: { accepted: true } }, { ok: false, error: failed }] };
+    ws.on('message', raw => {
+      const req = JSON.parse(raw.toString());
+      calls.push(req);
+      ws.send(JSON.stringify({ type: 'result', id: req.id, deviceId: f.deviceId, result: { ok: false, error } }));
+    });
+    for (const client of [http, stdio]) {
+      const reply = await client.callTool({ name: 'phone_batch', arguments: args });
+      assert.equal(reply.isError, true);
+      assert.deepEqual(JSON.parse((reply.content as any[])[0].text), { ok: false, error });
+    }
+    assert.equal(calls.length, 2);
+    assert.notEqual(calls[0].id, calls[1].id);
+    for (const req of calls) {
+      assert.equal(req.tool, 'phone_batch');
+      assert.equal(req.expiresAt - req.issuedAt, 3000);
+      assert.deepEqual(req.args, { ...args, mode: 'sequence' });
+    }
+  } finally { await http.close(); await stdio.close(); await f.close(); }
+});
+
+test('invalid late steps, oversized batches and parallel writes never dispatch a valid prefix', async () => {
+  const f = await fixture();
+  try {
+    const ws = await f.connect((await f.pair()).token);
+    let sent = 0;
+    ws.on('message', () => sent++);
+    const tap = { tool: 'phone_tap', args: { packageName: 'com.example.app', x: 1, y: 2 } };
+    const refused = await f.call('phone_batch', { steps: [tap, { tool: 'phone_tap', args: { x: 0 } }] });
+    assert.equal(refused.error.code, 'INVALID_ARGUMENT');
+    assert.equal(refused.error.step, 2);
+    assert.match(refused.error.message, /steps\.1\.args/);
+    assert.equal((await f.call('phone_batch', { mode: 'parallel', steps: [tap] })).error.code, 'INVALID_ARGUMENT');
+    assert.equal((await f.call('phone_batch', { steps: [tap, { tool: 'phone_status', delayMs: 1000 }] })).error.code, 'INVALID_ARGUMENT');
+    const large = await f.bridge.broker.call('phone_batch', { steps: Array(8).fill({
+      tool: 'phone_set_clipboard', args: { text: 'x'.repeat(10000) },
+    }) });
+    assert(!large.ok);
+    assert.equal(large.error.code, 'INVALID_ARGUMENT');
+    ws.ping(); await once(ws, 'pong');
+    assert.equal(sent, 0);
+  } finally { await f.close(); }
+});
+
+test('closing an HTTP MCP batch cancels its single in-flight phone request', async () => {
+  const f = await fixture(5000);
+  try {
+    const ws = await f.connect((await f.pair()).token);
+    const controller = new AbortController();
+    const request = once(ws, 'message', { signal: AbortSignal.timeout(2500) });
+    const response = fetch(`${f.base}/mcp`, { method: 'POST',
+      headers: { ...f.auth, accept: 'application/json, text/event-stream' }, signal: controller.signal,
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'phone_batch',
+        arguments: { steps: [{ tool: 'phone_status' }, { tool: 'phone_key', args: { key: 'TAB' } }] } } }) });
+    const [raw] = await request;
+    const cancel = once(ws, 'message', { signal: AbortSignal.timeout(2500) });
+    controller.abort();
+    await assert.rejects(response, { name: 'AbortError' });
+    assert.deepEqual(JSON.parse((await cancel)[0].toString()), { type: 'cancel', id: JSON.parse(raw.toString()).id });
+  } finally { await f.close(); }
+});
+
+test('parallel reads retain order and status detail, malformed action receipts are uncertain', async () => {
+  const f = await fixture();
+  try {
+    const ws = await f.connect((await f.pair()).token);
+    const device = { ok: true, data: { model: 'demo' } };
+    const status = { ok: true, data: { connected: true } };
+    let response: unknown = { ok: true, data: { results: [device, status] } };
+    ws.on('message', raw => {
+      const req = JSON.parse(raw.toString());
+      ws.send(JSON.stringify({ type: 'result', deviceId: f.deviceId, id: req.id, result: response }));
+    });
+    const reads = { mode: 'parallel', steps: [{ tool: 'phone_device_info' }, { tool: 'phone_status', args: { compact: false } }] };
+    const result = await f.call('phone_batch', reads);
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.data.results[0], device);
+    assert(result.data.results[1].data.bridge.supportedTools.includes('phone_batch'));
+    const refused = { code: 'CAPABILITY_DENIED', message: 'Synthetic refusal' };
+    response = { ok: false, error: { ...refused, step: 1, results: [{ ok: false, error: refused }, status] } };
+    const partial = await f.call('phone_batch', reads);
+    assert.equal(partial.error.code, 'CAPABILITY_DENIED');
+    assert.equal(partial.error.results.length, 2);
+    assert(!partial.error.outcomeUnknown);
+    const sequence = { steps: [{ tool: 'phone_key', args: { key: 'BACK' } }, { tool: 'phone_status' }] };
+    for (response of [{ ok: true, data: { results: [status] } }, { ok: true, data: { results: [device, { ok: false, error: refused }] } },
+      { ok: false, error: { ...refused, step: 1, results: [{ ok: false, error: refused }, status] } }]) {
+      const failed = await f.call('phone_batch', sequence);
+      assert.equal(failed.error.code, 'BRIDGE_PROTOCOL_ERROR');
+      assert.equal(failed.error.outcomeUnknown, true);
+    }
+  } finally { await f.close(); }
+});
+
+test('only interrupted batches with actions are uncertain and reconnect cannot replay either kind', async () => {
+  const f = await fixture();
+  try {
+    const identity = await f.pair();
+    const ws = await f.connect(identity.token);
+    const read = { steps: [{ tool: 'phone_status' }] };
+    const write = { steps: [{ tool: 'phone_key', args: { key: 'TAB' } }] };
+    for (const args of [read, write]) {
+      const abort = new AbortController();
+      const request = once(ws, 'message');
+      const pending = f.bridge.broker.call('phone_batch', args, abort.signal);
+      const [raw] = await request;
+      const cancel = once(ws, 'message');
+      abort.abort();
+      const result = await pending;
+      assert(!result.ok);
+      assert.equal(result.error.code, 'CANCELLED');
+      assert.equal(result.error.outcomeUnknown, args === write ? true : undefined);
+      assert.deepEqual(JSON.parse((await cancel)[0].toString()), { type: 'cancel', id: JSON.parse(raw.toString()).id });
+    }
+    const request = once(ws, 'message');
+    const pending = f.call('phone_batch', write);
+    await request;
+    ws.terminate();
+    assert.equal((await pending).error.outcomeUnknown, true);
+    const next = await f.connect(identity.token);
+    let sent = 0;
+    next.on('message', () => sent++);
+    next.ping(); await once(next, 'pong');
+    assert.equal(sent, 0);
+  } finally { await f.close(); }
 });
 
 for (const tool of ['phone_lock', 'phone_unlock'] as const) {
@@ -254,7 +397,7 @@ test('stdio CLI forwards MCP calls to the running authenticated bridge', async (
     await writeFile(configPath, JSON.stringify({ ...f.config, port: Number(new URL(f.base).port), publicUrl: f.base }));
     await client.connect(new StdioClientTransport({ command: process.execPath,
       args: ['--import', 'tsx', 'bridge/src/cli.ts', 'mcp', '--config', configPath] }));
-    assert.equal((await client.listTools()).tools.length, 20);
+    assert.equal((await client.listTools()).tools.length, 21);
     const result = await client.callTool({ name: 'phone_status', arguments: {} });
     assert.equal(result.isError, false);
     const offline = JSON.parse((result.content as any[])[0].text);

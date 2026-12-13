@@ -60,13 +60,18 @@ private val followUpChecks = setOf("phone_ui", "phone_screenshot", "phone_status
 /** Accepted calls include calls waiting for the execution mutex; completing one must not hide another. */
 internal class ToolCallStatus(private val now: () -> Long = System::currentTimeMillis) {
     private val calls = linkedMapOf<String, String>()
+    private val runningIds = linkedSetOf<String>()
     private val recent = ArrayDeque<CallSummary>()
     private var highlightUntil = 0L
     private var dismissAt: Long? = null
     val remainingMs: Long? get() = dismissAt?.let { (it - now()).coerceAtLeast(0L) }
     val count: Int get() = calls.size
-    val currentTool: String? get() = calls.values.firstOrNull()
-    val visible: List<CallSummary> get() = listOfNotNull(currentTool?.let { CallSummary(it) }) + recent
+    val currentTool: String? get() = runningIds.firstOrNull()?.let(calls::get) ?: calls.values.firstOrNull()
+    val visible: List<CallSummary> get() {
+        val running = if (runningIds.isEmpty()) listOfNotNull(currentTool?.let { CallSummary(it) })
+            else runningIds.take(3).map { CallSummary(calls.getValue(it)) }
+        return running + recent
+    }
 
     // 点击后的快速读屏或截图不能抢走胶囊，正在执行的调用和失败信息仍优先。
     val precedingAction: CallSummary? get() {
@@ -74,18 +79,20 @@ internal class ToolCallStatus(private val now: () -> Long = System::currentTimeM
         return recent.firstOrNull { it.tool in BridgeTools.operations }
     }
 
-    fun begin(id: String, tool: String) {
+    fun begin(id: String, tool: String, running: Boolean = false) {
         // 休眠时主线程的回调可能晚于系统通知过期，不能带出上一轮的摘要。
         if (remainingMs == 0L) clear()
         dismissAt = null
         calls[id] = tool
+        if (running) runningIds.add(id)
     }
 
     fun finish(id: String, outcome: CallOutcome = CallOutcome.FINISHED, summary: CallSummary? = null): Boolean {
-        val wasFirst = calls.keys.firstOrNull() == id
+        // 批次内并行读取可能乱序完成。实际执行过的步骤都要记录，排队取消的请求除外。
+        val record = runningIds.remove(id) || (runningIds.isEmpty() && calls.keys.firstOrNull() == id)
         val tool = calls.remove(id) ?: return false
         if (calls.isEmpty()) dismissAt = now() + READ_TIME_MS
-        if (wasFirst) {
+        if (record) {
             val item = (summary ?: CallSummary(tool)).copy(outcome = outcome)
             if (outcome != CallOutcome.FINISHED || tool !in followUpChecks) {
                 highlightUntil = if (outcome == CallOutcome.FINISHED && tool in BridgeTools.operations) now() + READ_TIME_MS else 0L
@@ -99,7 +106,7 @@ internal class ToolCallStatus(private val now: () -> Long = System::currentTimeM
         return true
     }
 
-    fun clear() { calls.clear(); recent.clear(); highlightUntil = 0L; dismissAt = null }
+    fun clear() { calls.clear(); runningIds.clear(); recent.clear(); highlightUntil = 0L; dismissAt = null }
 }
 
 /** 与 BridgeService 一样在主线程更新。只延迟通知，不阻塞工具执行或返回结果。 */
@@ -110,8 +117,8 @@ class ToolCallNotifications(private val context: Context, private val prefs: Bri
     private val render = Runnable { refresh() }
     private var nextUpdate = 0L
 
-    fun begin(id: String, tool: String) {
-        calls.begin(id, tool)
+    fun begin(id: String, tool: String, running: Boolean = false) {
+        calls.begin(id, tool, running)
         scheduleUpdate()
     }
 

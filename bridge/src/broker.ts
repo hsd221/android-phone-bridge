@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import { z } from 'zod';
-import { bridgeInfo, failure, invalidArguments, isOperation, resultSchema, toolInputs, type ToolName, type ToolResult } from './protocol.js';
+import { bridgeInfo, failure, invalidArguments, isBatchInput, isOperation, mapBatchResult, resultSchema, toolInputs,
+  type BatchArgs, type ToolName, type ToolResult } from './protocol.js';
 
-type Pending = { socket: WebSocket; tool: ToolName; fullStatus: boolean; resolve: (result: ToolResult) => void; timer: NodeJS.Timeout; cleanup: () => void };
+type Pending = { socket: WebSocket; operation: boolean; fullStatus: boolean; batch: BatchArgs | undefined;
+  resolve: (result: ToolResult) => void; timer: NodeJS.Timeout; cleanup: () => void };
+
 export class PhoneBroker {
   private socket: WebSocket | undefined;
   private deviceId: string | undefined;
@@ -44,6 +47,11 @@ export class PhoneBroker {
     const parsed = toolInputs[tool].safeParse(args);
     if (!parsed.success) return invalidArguments(parsed.error);
     const fullStatus = tool === 'phone_status' && !('compact' in parsed.data && parsed.data.compact);
+    const batch = isBatchInput(parsed.data) ? parsed.data : undefined;
+    const operation = isOperation(tool, parsed.data);
+    if (batch && batch.steps.reduce((total, step) => total + (step.delayMs ?? 0), 0) >= this.timeoutMs) {
+      return failure('INVALID_ARGUMENT', 'Step delays exceed the request deadline');
+    }
     const socket = this.socket;
     if (!this.online || !socket || !this.deviceId) return tool === 'phone_status'
       ? { ok: true, data: { connected: false, ...(fullStatus ? { bridge: bridgeInfo() } : {}) } }
@@ -52,20 +60,22 @@ export class PhoneBroker {
     if (this.pending.size >= 8) return failure('BUSY', 'Phone request queue is full');
     const id = randomUUID();
     const issuedAt = Date.now();
+    const request = JSON.stringify({ type: 'request', protocol: 1, deviceId: this.deviceId, id, issuedAt,
+      expiresAt: issuedAt + this.timeoutMs, tool, args: parsed.data });
+    if (request.length > 65536) return failure('INVALID_ARGUMENT', 'Phone request is too large. Shorten the batch or text');
     return new Promise(resolve => {
       const cancel = () => {
         if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'cancel', id }));
-        this.finish(id, failure('CANCELLED', 'Harness cancelled; an already dispatched action may have run', isOperation(tool)));
+        this.finish(id, failure('CANCELLED', 'Harness cancelled; an already dispatched action may have run', operation));
       };
       const timer = setTimeout(() => {
         if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'cancel', id }));
-        this.finish(id, failure('TIMEOUT', 'Phone did not finish before the deadline; do not automatically retry actions', isOperation(tool)));
+        this.finish(id, failure('TIMEOUT', 'Phone did not finish before the deadline; do not automatically retry actions', operation));
       }, this.timeoutMs);
-      this.pending.set(id, { socket, tool, fullStatus, resolve, timer, cleanup: () => signal?.removeEventListener('abort', cancel) });
+      this.pending.set(id, { socket, operation, fullStatus, batch, resolve, timer, cleanup: () => signal?.removeEventListener('abort', cancel) });
       signal?.addEventListener('abort', cancel, { once: true });
-      socket.send(JSON.stringify({ type: 'request', protocol: 1, deviceId: this.deviceId, id, issuedAt,
-        expiresAt: issuedAt + this.timeoutMs, tool, args: parsed.data }), error => {
-        if (error) this.finish(id, failure('PHONE_OFFLINE', 'Request delivery failed', isOperation(tool)));
+      socket.send(request, error => {
+        if (error) this.finish(id, failure('PHONE_OFFLINE', 'Request delivery failed', operation));
       });
     });
   }
@@ -73,7 +83,7 @@ export class PhoneBroker {
     const socket = this.socket;
     this.socket = undefined;
     this.ready = false;
-    for (const [id, pending] of this.pending) this.finish(id, failure(code, message, isOperation(pending.tool)));
+    for (const [id, pending] of this.pending) this.finish(id, failure(code, message, pending.operation));
     if (socket && socket.readyState < WebSocket.CLOSING) socket.close(4001, code);
   }
   private finish(id: string, result: ToolResult) {
@@ -82,6 +92,11 @@ export class PhoneBroker {
     clearTimeout(pending.timer);
     pending.cleanup();
     this.pending.delete(id);
+    if (pending.batch) {
+      pending.resolve(mapBatchResult(pending.batch, result, (step, data) =>
+        step.tool === 'phone_status' && step.args?.compact === false ? { ...data, bridge: bridgeInfo() } : data));
+      return;
+    }
     pending.resolve(pending.fullStatus && result.ok && result.data !== null && typeof result.data === 'object'
       ? { ok: true, data: { ...result.data, bridge: bridgeInfo() } } : result);
   }
