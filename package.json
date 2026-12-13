@@ -1,6 +1,6 @@
 {
   "name": "android-phone-bridge",
-  "version": "0.3.1-pre.1",
+  "version": "0.3.1-pre.2",
   "private": true,
   "type": "module",
   "description": "Self-hosted MCP bridge for an Android phone",
