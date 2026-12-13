@@ -52,6 +52,15 @@ private val labels = listOf("text", "description", "viewId")
 private val actions = listOf("clickable", "longClickable", "editable", "scrollable")
 private val defaultFalse = actions + listOf("focused", "password")
 
+/** 一次遍历只解析一次授权表，提交快照前重新加载，任何授权变化都使本次读取作废。 */
+internal class UiReadPolicy(private val load: () -> AccessPolicy) {
+    val policy = load().also { it.requireTool("phone_ui") }
+
+    fun verify() {
+        if (load() != policy) throw ToolFailure("CANCELLED", text(R.string.connection_or_auth_changed))
+    }
+}
+
 /** 精确定位和模糊读屏共用遍历与授权检查。只在唯一、完整的精确匹配上执行动作。 */
 internal class UiQuery(val args: JSONObject, tool: String = "phone_ui") {
     val target = args.opt("target") as? String

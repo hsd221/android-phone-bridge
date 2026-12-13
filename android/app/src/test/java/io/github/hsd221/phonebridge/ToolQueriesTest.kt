@@ -127,6 +127,28 @@ class ToolQueriesTest {
         assertFalse(UiQuery(JSONObject(args.toString()).put("target", "Cont"), "phone_tap").matches(node()))
     }
 
+    @Test fun readPolicyIsScopedToOneTraversalAndRejectsRevocationBeforeReturning() {
+        val enabled = AccessPolicy(tools = setOf("phone_ui"), apps = mapOf(app to AppAccess(read = true)))
+        var current = enabled
+        var loads = 0
+        fun start() = UiReadPolicy { loads++; current }
+        val first = start()
+        repeat(300) { first.policy.requireApp(app) }
+        assertEquals("APP_DENIED", assertThrows(ToolFailure::class.java) {
+            first.policy.requireApp("com.example.other")
+        }.code)
+        first.verify()
+        assertEquals(2, loads)
+        for (changed in listOf(enabled.copy(apps = emptyMap()), enabled.copy(pausedAll = true),
+            enabled.copy(tools = emptySet(), toolPermissionsConfigured = true))) {
+            current = enabled
+            val reading = start()
+            current = changed
+            assertEquals("CANCELLED", assertThrows(ToolFailure::class.java) { reading.verify() }.code)
+        }
+        assertEquals("CAPABILITY_DENIED", assertThrows(ToolFailure::class.java) { start() }.code)
+    }
+
     private fun snapshot(size: Int, truncated: Boolean = false) = JSONObject().put("truncated", truncated)
         .put("nodes", JSONArray(List(size) { node() }))
 

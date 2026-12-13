@@ -40,10 +40,10 @@ class PhoneAccessibilityService : AccessibilityService() {
     override fun onDestroy() { instance = null; invalidate(); super.onDestroy() }
     fun invalidate() { uiEpoch++; windowEpoch++; paths.clear(); snapshotEpoch = -1 }
 
-    private fun authorizePackage(name: String, operation: Boolean, source: String? = null) {
+    private fun authorizePackage(name: String, operation: Boolean, source: String? = null, policy: AccessPolicy = prefs.policy()) {
         try {
             if (name == packageName) throw ToolFailure("APP_DENIED", text(R.string.err_app_local_only))
-            prefs.policy().requireApp(name, operation)
+            policy.requireApp(name, operation)
         } catch (failure: ToolFailure) {
             if (source == null) throw failure
             throw ToolFailure(failure.code, text(R.string.err_error_with_source, failure.message, source), failure.outcomeUnknown)
@@ -92,10 +92,13 @@ class PhoneAccessibilityService : AccessibilityService() {
         query.await(ensure) { readUi(query) }
 
     private fun readUi(query: UiQuery): JSONObject {
+        val access = UiReadPolicy(prefs::policy)
         val root = authorizedRoot("phone_ui", query.expectedPackage)
+        val ownerContext = text(R.string.err_control_context, root.packageName ?: "")
         val epoch = uiEpoch
         val nonce = UUID.randomUUID()
         val snapshot = if (query.compact) nonce.leastSignificantBits.toULong().toString(36) else nonce.toString()
+        snapshotEpoch = -1
         paths.clear()
         val nodes = JSONArray()
         val queue = ArrayDeque<Pair<AccessibilityNodeInfo, List<Int>>>()
@@ -114,7 +117,7 @@ class PhoneAccessibilityService : AccessibilityService() {
             }
             if (!node.isVisibleToUser) continue
             val owner = node.packageName?.toString() ?: throw ToolFailure("UI_UNAVAILABLE", text(R.string.err_control_owner_unknown))
-            authorizePackage(owner, false, text(R.string.err_control_context, root.packageName ?: ""))
+            authorizePackage(owner, false, ownerContext, access.policy)
             val row = JSONObject().put("packageName", owner)
                 .put("className", node.className?.toString()).put("viewId", node.viewIdResourceName)
                 .put("text", if (node.isPassword) "[redacted]" else node.text?.take(2000)?.toString())
@@ -128,6 +131,7 @@ class PhoneAccessibilityService : AccessibilityService() {
             row.put("nodeId", id).put("bounds", JSONArray(listOf(bounds.left, bounds.top, bounds.right, bounds.bottom)))
             nodes.put(query.project(row, root.packageName.toString()))
         }
+        access.verify()
         if (epoch != uiEpoch) throw ToolFailure("UI_CHANGED", text(R.string.err_ui_changed))
         snapshotEpoch = epoch
         snapshotWindow = root.windowId
