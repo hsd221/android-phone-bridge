@@ -7,6 +7,25 @@ import { toolInputs } from '../src/protocol.js';
 
 const app = { packageName: 'com.example.app' };
 
+test('standalone and batch preflight count UTF-16 units and reject blank selectors consistently with Android', () => {
+  const cases = [
+    ['phone_apps', {}, 'query', 200], ['phone_ui', {}, 'query', 200],
+    ['phone_tap', app, 'target', 200], ['phone_input', { ...app, text: '' }, 'target', 200],
+    ['phone_tap', app, 'nodeId', 100], ['phone_input', { ...app, text: '' }, 'nodeId', 100],
+    ['phone_input', app, 'text', 10000], ['phone_set_clipboard', {}, 'text', 10000],
+  ] as const;
+  for (const [name, base, field, max] of cases) {
+    const exact = '𠮷'.repeat(max / 2);
+    const invalid = [exact + 'a'];
+    if (field === 'target' || field === 'query') invalid.push('\u001c', '\u001f\t\ufeff', '\u00a0\u3000', '\ufeff');
+    for (const value of [exact, ...invalid]) {
+      const args = { ...base, [field]: value };
+      assert.equal(toolInputs[name].safeParse(args).success, value === exact, `${name}.${field}`);
+      assert.equal(toolInputs.phone_batch.safeParse({ steps: [{ tool: name, args }] }).success, value === exact);
+    }
+  }
+});
+
 test('focused reads keep ordinary requests compatible and validate paging, filters and waits', () => {
   assert.deepEqual(toolInputs.phone_status.parse({}), {});
   assert.deepEqual(toolInputs.phone_apps.parse({}), { includeSystem: false });

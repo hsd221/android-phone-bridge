@@ -29,7 +29,7 @@ internal fun validateToolArguments(tool: String, args: JSONObject) {
     fun filter(key: String) {
         if (args.has(key)) {
             val value = args.opt(key)
-            if (value !is String || value.isBlank() || value.length > 200) invalidArgument(key)
+            if (value !is String || value.length > 200 || value.all { it.isWhitespace() || it == '\uFEFF' }) invalidArgument(key)
         }
         if (args.has("waitMs")) {
             if (!args.has(key)) invalidArgument("waitMs")

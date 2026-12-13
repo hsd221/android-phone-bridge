@@ -16,6 +16,31 @@ class ToolQueriesTest {
         .put("enabled", true).put("clickable", true).put("longClickable", false).put("editable", false)
         .put("scrollable", false).put("focused", false).put("password", false)
 
+    @Test fun standaloneAndBatchSelectorsUseUtf16AndRejectWhitespace() {
+        for ((tool, field, max) in listOf(
+            Triple("phone_ui", "query", 200), Triple("phone_apps", "query", 200),
+            Triple("phone_tap", "target", 200), Triple("phone_input", "target", 200),
+            Triple("phone_tap", "nodeId", 100), Triple("phone_input", "nodeId", 100),
+            Triple("phone_input", "text", 10000), Triple("phone_set_clipboard", "text", 10000),
+        )) {
+            val args = JSONObject()
+            if (tool == "phone_tap" || tool == "phone_input") args.put("packageName", app)
+            if (tool == "phone_input") args.put("text", "")
+            val exact = "𠮷".repeat(max / 2)
+            validateToolArguments(tool, args.put(field, exact))
+            val invalid = mutableListOf(exact + "a")
+            if (field == "target" || field == "query") invalid.addAll(listOf("\u001c", "\u001f\t\uFEFF", "\u00a0\u3000", "\uFEFF"))
+            for (value in invalid) {
+                args.put(field, value)
+                assertEquals("INVALID_ARGUMENT", assertThrows(ToolFailure::class.java) { validateToolArguments(tool, args) }.code)
+                val step = JSONObject().put("tool", tool).put("args", args)
+                assertEquals(1, assertThrows(ToolFailure::class.java) {
+                    ToolBatch.parse(JSONObject().put("steps", JSONArray().put(step)))
+                }.step)
+            }
+        }
+    }
+
     @Test fun phoneValidatesFiltersAndRejectsMixedSelectors() {
         val valid = JSONObject().put("packageName", app).put("target", "Continue").put("waitMs", 1500)
         validateToolArguments("phone_tap", valid)

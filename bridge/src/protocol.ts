@@ -7,9 +7,13 @@ const point = z.number().int().min(0).max(16384);
 const path = z.array(z.array(point).length(2)).min(2).max(16)
   .refine(points => points.some(([x, y]) => x !== points[0]?.[0] || y !== points[0]?.[1]), 'A path must move');
 const compact = z.boolean().optional();
-const query = z.string().max(200).regex(/\S/).optional();
+// JSON Schema 的 maxLength 按码点计数，手机及既有输入通道则以 UTF-16 代码单元为上限。
+const androidString = (max: number) => z.string().max(max)
+  .refine(value => value.length <= max, `Use at most ${max} UTF-16 code units`);
+const inputText = androidString(10000);
+const query = androidString(200).min(1).refine(value => /[^\s\u001c-\u001f]/.test(value), 'Provide nonblank text').optional();
 const waitMs = z.number().int().min(0).max(5000).optional();
-const nodeTarget = { nodeId: z.string().min(1).max(100).optional(), target: query, waitMs };
+const nodeTarget = { nodeId: androidString(100).min(1).optional(), target: query, waitMs };
 function validTarget(v: { nodeId?: string | undefined; target?: string | undefined; waitMs?: number | undefined }) {
   return v.target === undefined ? v.waitMs === undefined : v.nodeId === undefined;
 }
@@ -25,7 +29,7 @@ const singleInputs = {
     limit: z.number().int().min(1).max(200).optional(), offset: z.number().int().min(0).max(100000).optional() }).strict(),
   phone_notifications: z.object({ maxItems: z.number().int().min(1).max(100).default(50), compact }).strict(),
   phone_clipboard: z.object({}).strict(),
-  phone_set_clipboard: z.object({ text: z.string().max(10000) }).strict(),
+  phone_set_clipboard: z.object({ text: inputText }).strict(),
   phone_media: z.object({ kind: z.enum(['images', 'videos', 'all']).default('all'), limit: z.number().int().min(1).max(100).default(50), compact }).strict(),
   phone_media_read: z.object({ uri: mediaUri, maxBytes: z.number().int().min(1).max(4194304).default(1048576) }).strict(),
   phone_unlock: z.object({}).strict(),
@@ -49,7 +53,7 @@ const singleInputs = {
     durationMs: z.number().int().min(100).max(3000).default(400) }).strict()
     .refine(v => !v.secondPath || v.path[0]?.[0] !== v.secondPath[0]?.[0] || v.path[0]?.[1] !== v.secondPath[0]?.[1],
       'Start fingers at distinct points'),
-  phone_input: z.object({ packageName, text: z.string().max(10000), ...nodeTarget }).strict()
+  phone_input: z.object({ packageName, text: inputText, ...nodeTarget }).strict()
     .refine(validTarget, 'Use nodeId or target. Only target supports waitMs'),
   phone_back: z.object({ packageName }).strict(),
   phone_key: z.object({ key: z.enum(['HOME', 'BACK', 'ENTER', 'TAB']), packageName: packageName.optional() }).strict(),
