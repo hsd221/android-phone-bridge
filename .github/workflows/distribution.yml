@@ -57,8 +57,13 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
+          pattern: binary-*
           path: distributions
           merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: container-oci
+          path: distributions
       - name: Collect distribution files
         working-directory: distributions
         run: |
