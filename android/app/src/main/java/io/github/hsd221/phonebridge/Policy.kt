@@ -30,6 +30,16 @@ object BridgeTools {
     fun capabilitiesFor(tools: Set<String>) = tools.mapNotNull(::capability).toSet()
 }
 data class AppAccess(val read: Boolean = false, val operate: Boolean = false)
+enum class AppMode(val id: String, val defaultAccess: AppAccess) {
+    ALLOWLIST("allowlist", AppAccess()),
+    BLOCKLIST("blocklist", AppAccess(true, true)),
+    YOLO("yolo", AppAccess(true, true));
+
+    companion object {
+        fun from(id: String?) = entries.firstOrNull { it.id == id } ?: ALLOWLIST
+    }
+}
+
 class ToolFailure(val code: String, override val message: String, val outcomeUnknown: Boolean = false, val step: Int? = null) : Exception(message)
 
 data class AccessPolicy(
@@ -40,6 +50,7 @@ data class AccessPolicy(
     val unlockEnabled: Boolean = false,
     val tools: Set<String> = emptySet(),
     val toolPermissionsConfigured: Boolean = false,
+    val appMode: AppMode = AppMode.ALLOWLIST,
 ) {
     fun requireTool(tool: String) {
         // Status stays available as a non-sensitive way to learn why requests are denied.
@@ -52,8 +63,14 @@ data class AccessPolicy(
         if (tool == "phone_unlock" && !unlockEnabled) throw ToolFailure("CAPABILITY_DENIED", text(R.string.err_unlock_authorization_required))
     }
 
+    fun appAccess(packageName: String): AppAccess {
+        if (packageName == BuildConfig.APPLICATION_ID || !isAppPackage(packageName)) return AppAccess()
+        if (appMode == AppMode.YOLO) return appMode.defaultAccess
+        return apps[packageName] ?: appMode.defaultAccess
+    }
+
     fun requireApp(packageName: String, operation: Boolean = false) {
-        val access = apps[packageName] ?: AppAccess()
+        val access = appAccess(packageName)
         if (if (operation) !access.operate else !access.read) throw ToolFailure("APP_DENIED", text(R.string.err_app_not_authorized, packageName))
     }
 }

@@ -546,7 +546,11 @@ class MainActivity : Activity() {
         legacyToolAliases.forEach { (tool, alias) -> alias.isChecked = tool in policy.tools }
         toolSummary.text = getString(R.string.tool_summary, policy.tools.size, BridgeTools.all.size)
         val apps = policy.apps.filterKeys { it != packageName }.values
-        val summary = resources.getQuantityString(R.plurals.app_access_summary_count, apps.size, apps.size, apps.count { it.read }, apps.count { it.operate })
+        val summary = when (policy.appMode) {
+            AppMode.ALLOWLIST -> resources.getQuantityString(R.plurals.app_access_summary_count, apps.size, apps.size, apps.count { it.read }, apps.count { it.operate })
+            AppMode.BLOCKLIST -> resources.getQuantityString(R.plurals.blocklist_summary, apps.size, apps.size)
+            AppMode.YOLO -> getString(R.string.yolo_summary)
+        }
         appSummary.bindDetail(summary)
         shizukuToggle.bind(prefs.shizukuEnabled)
         val liveUpdates = BridgeNotificationChannels.liveUpdateAvailability(this)

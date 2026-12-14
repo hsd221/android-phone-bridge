@@ -29,6 +29,41 @@ class PolicyTest {
         denied("APP_DENIED") { policy.requireApp("com.example.test", operation = true) }
         denied("APP_DENIED") { policy.requireApp("com.example.other") }
     }
+    @Test fun blocklistAppliesToUnlistedAppsAndKeepsIndependentExceptions() {
+        val policy = AccessPolicy(appMode = AppMode.BLOCKLIST, apps = mapOf(
+            "com.example.bank" to AppAccess(),
+            "com.example.reader" to AppAccess(read = true),
+            "com.example.keyboard" to AppAccess(operate = true),
+        ))
+        policy.requireApp("com.example.future")
+        policy.requireApp("com.example.future", operation = true)
+        policy.requireApp("android")
+        denied("APP_DENIED") { policy.requireApp("com.example.bank") }
+        denied("APP_DENIED") { policy.requireApp("com.example.bank", operation = true) }
+        policy.requireApp("com.example.reader")
+        denied("APP_DENIED") { policy.requireApp("com.example.reader", operation = true) }
+        denied("APP_DENIED") { policy.requireApp("com.example.keyboard") }
+        policy.requireApp("com.example.keyboard", operation = true)
+    }
+    @Test fun yoloIgnoresAppRulesButAllModesProtectLocalUiAndOtherGates() {
+        val policy = AccessPolicy(appMode = AppMode.YOLO, apps = mapOf("com.example.bank" to AppAccess()))
+        policy.requireApp("com.example.bank")
+        policy.requireApp("com.example.newkeyboard", operation = true)
+        for (mode in AppMode.entries) {
+            val current = policy.copy(appMode = mode)
+            for (pkg in listOf("", " ", "unknown", "invalid.package/name", BuildConfig.APPLICATION_ID)) {
+                denied("APP_DENIED") { current.requireApp(pkg) }
+                denied("APP_DENIED") { current.requireApp(pkg, operation = true) }
+            }
+            denied("CAPABILITY_DENIED") { current.requireTool("phone_ui") }
+            val tools = current.copy(tools = BridgeTools.all.toSet())
+            denied("CAPABILITY_DENIED") { tools.requireTool("phone_unlock") }
+            denied("PAUSED") { tools.copy(pausedAll = true).requireTool("phone_ui") }
+            denied("OPERATIONS_PAUSED") { tools.copy(pausedOperations = true).requireTool("phone_tap") }
+        }
+        assertEquals(AppMode.ALLOWLIST, AppMode.from(null))
+        assertEquals(AppMode.ALLOWLIST, AppMode.from("unknown"))
+    }
     @Test fun toolPermissionsAreIndependentWithinAnOldCapabilityGroup() {
         val policy = AccessPolicy(tools = setOf("phone_ui"), toolPermissionsConfigured = true)
         policy.requireTool("phone_ui")

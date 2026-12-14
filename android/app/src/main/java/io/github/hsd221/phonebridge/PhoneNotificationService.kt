@@ -26,8 +26,8 @@ class PhoneNotificationService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) { synchronized(lock) { entries.remove(sbn.key) } }
     override fun onDestroy() { if (instance === this) instance = null; synchronized(lock) { entries.clear() }; super.onDestroy() }
 
-    fun snapshot(maxItems: Int, allowedPackages: Set<String>, compact: Boolean = false): JSONArray = synchronized(lock) {
-        JSONArray(entries.values.asSequence().filter { it.packageName in allowedPackages }.take(maxItems).map { sbn ->
+    fun snapshot(maxItems: Int, policy: AccessPolicy, compact: Boolean = false): JSONArray = synchronized(lock) {
+        JSONArray(entries.values.asSequence().filter { policy.appAccess(it.packageName).read }.take(maxItems).map { sbn ->
             val extras = sbn.notification.extras
             JSONObject().put("packageName", sbn.packageName).put("postTime", sbn.postTime)
                 .put("title", extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.take(1000) ?: JSONObject.NULL)

@@ -25,6 +25,7 @@ import kotlin.math.roundToInt
 class PhoneAccessibilityService : AccessibilityService() {
     companion object { @Volatile var instance: PhoneAccessibilityService? = null; private set }
     private val prefs by lazy { BridgePrefs(this) }
+    internal val deniedApps = DeniedApps()
     private var uiEpoch = 0L
     private var windowEpoch = 0L
     private var snapshotEpoch = -1L
@@ -45,6 +46,7 @@ class PhoneAccessibilityService : AccessibilityService() {
             if (name == packageName) throw ToolFailure("APP_DENIED", text(R.string.err_app_local_only))
             policy.requireApp(name, operation)
         } catch (failure: ToolFailure) {
+            if (failure.code == "APP_DENIED") deniedApps.record(name)
             if (source == null) throw failure
             throw ToolFailure(failure.code, text(R.string.err_error_with_source, failure.message, source), failure.outcomeUnknown)
         }

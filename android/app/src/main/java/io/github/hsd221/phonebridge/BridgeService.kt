@@ -72,7 +72,10 @@ class BridgeService : Service() {
         epoch.incrementAndGet()
         cancelRequests(getString(R.string.authorization_changed))
         PhoneAccessibilityService.instance?.invalidate()
-        if (key == "identity") socket?.cancel()
+        if (key == "identity") {
+            PhoneAccessibilityService.instance?.deniedApps?.clear()
+            socket?.cancel()
+        }
         updateNotification()
     }
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {

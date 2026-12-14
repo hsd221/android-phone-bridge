@@ -6,10 +6,12 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
 import android.os.Process
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import kotlin.coroutines.resume
@@ -29,6 +31,37 @@ class ShizukuSupport(private val context: Context) {
     fun requestPermission() {
         if (!Shizuku.pingBinder()) throw ToolFailure("SHIZUKU_UNAVAILABLE", text(R.string.err_shizuku_start_required))
         Shizuku.requestPermission(101)
+    }
+    internal suspend fun installedApps(prefs: BridgePrefs): Map<String, String>? {
+        fun enabled() = prefs.shizukuEnabled && status().optBoolean("available")
+        if (!enabled()) return null
+        val args = Shizuku.UserServiceArgs(ComponentName(context, ShizukuCatalogService::class.java))
+            .daemon(false).processNameSuffix("app-catalog").version(1)
+        var connection: ServiceConnection? = null
+        return try {
+            withTimeoutOrNull(8000) {
+                val reader = suspendCancellableCoroutine<IAppCatalog> { continuation ->
+                    connection = object : ServiceConnection {
+                        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                            if (continuation.isActive) continuation.resume(IAppCatalog.Stub.asInterface(binder))
+                        }
+                        override fun onServiceDisconnected(name: ComponentName?) {
+                            if (continuation.isActive) continuation.resumeWithException(ToolFailure("SHIZUKU_UNAVAILABLE", text(R.string.err_shizuku_disconnected)))
+                        }
+                    }
+                    Shizuku.bindUserService(args, connection!!)
+                }
+                withContext(Dispatchers.IO) {
+                    if (!enabled() || reader.uid() != 2000) return@withContext null
+                    val data = reader.installedApps() ?: return@withContext null
+                    if (!enabled()) return@withContext null
+                    val labels = JSONObject(data)
+                    labels.keys().asSequence().associateWith { labels.getString(it) }.takeIf { it.isNotEmpty() }
+                }
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { null } // 权限页会提示增强不可用，保留本机列表。
+        finally { connection?.let { runCatching { Shizuku.unbindUserService(args, it, true) } } }
     }
     suspend fun readClipboard(ensure: () -> Unit): JSONObject? {
         if (!status().optBoolean("available")) return null

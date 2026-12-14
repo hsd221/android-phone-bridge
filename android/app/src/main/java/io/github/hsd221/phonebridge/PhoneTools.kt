@@ -88,7 +88,8 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
                 .put("notificationAccess", PhoneNotificationService.instance != null)
                 .put("mediaImages", mediaPermission("images")).put("mediaVideos", mediaPermission("videos"))
                 .put("adbInput", shizukuStatus.optBoolean("available")))
-            .put("apps", apps).put("shizuku", shizukuStatus.put("enabledByUser", prefs.shizukuEnabled))
+            .put("appMode", policy.appMode.id).put("apps", apps)
+            .put("shizuku", shizukuStatus.put("enabledByUser", prefs.shizukuEnabled))
             .put("unlock", JSONObject().put("enabledByUser", prefs.unlockEnabled)
                 .put("credentialConfigured", LocalUnlockStore(service).configured)
                 .put("retryBlocked", LocalUnlockStore(service).retryBlocked)
@@ -129,8 +130,7 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
 
     private fun notifications(maxItems: Int, compact: Boolean): JSONObject {
         val listener = PhoneNotificationService.instance ?: throw ToolFailure("NOTIFICATION_ACCESS_REQUIRED", text(R.string.err_notification_access_required))
-        val allowed = prefs.policy().apps.filterValues { it.read }.keys
-        return JSONObject().put("notifications", listener.snapshot(maxItems, allowed, compact)).put("capturedAt", System.currentTimeMillis())
+        return JSONObject().put("notifications", listener.snapshot(maxItems, prefs.policy(), compact)).put("capturedAt", System.currentTimeMillis())
     }
 
     private suspend fun clipboard(ensure: () -> Unit): JSONObject {

@@ -150,7 +150,7 @@ Bridge 将来自 MCP 的工具调用封装为 JSON 请求包发送给手机端�
 
 - `phone_status`：查询设备连接状态、Android 系统版本、两级暂停标志、逐工具权限、按应用授权清单及 Shizuku 运行状态。`tools` 是以 `phone_*` 为键的逐项授权结果；`capabilities` 作为旧客户端兼容字段保留。`appVersion` 与 `appVersionCode` 标识手机 APK 版本，便于确认升级；`screen` 包含亮屏、键盘锁、设备锁与首解状态；`unlock` 包含独立授权、是否配置本地凭据、是否阻止重试及固定的最近尝试状态，不包含凭据、节点或屏幕内容。
 - `phone_device_info`：返回型号、Android 版本、安全补丁、电量、充电状态、屏幕尺寸、密度、语言与时区。
-- `phone_apps`：列出可启动应用及版本；`includeSystem` 为 `true` 时包含系统应用。仅返回系统可见的启动入口，不读取应用私有数据。可用 `query` 按名称或包名做不区分大小写的子串搜索。传入 `query`、`offset`、`limit` 或 `compact: true` 时分页，`offset` 为 0–100000，`limit` 为 1–200，默认每页 50 项。按名称、包名排序，`count` 表示本页数量，`total` 表示命中总数。有下一页时将 `nextOffset` 传给下次的 `offset`，保持其他参数相同。
+- `phone_apps`：列出可启动应用及版本；`includeSystem` 为 `true` 时包含系统应用。仅返回系统可见的启动入口，不读取应用私有数据。可用 `query` 按名称或包名做不区分大小写的子串搜索。传入 `query`、`offset`、`limit` 或 `compact: true` 时分页，`offset` 为 0–100000，`limit` 为 1–200，默认每页 50 项。按名称、包名排序，`count` 表示本页数量，`total` 表示命中总数。有下一页时将 `nextOffset` 传给下次的 `offset`，保持其他参数相同。手机本地权限页补充的目录不会通过此工具返回。
 - `phone_notifications`：读取活动通知标题和正文摘要。必须启用通知访问服务，并且通知所属应用已开放读取权限。
 - `phone_clipboard`：空参数 `{}`，要求设备未锁屏并开放该工具。用户启用并授权非 Root Shizuku 时，优先使用 shell UID 2000 的受限服务读取本用户剪贴板，否则尝试原生 Android API。读到剪贴板时返回 `available: true`、`hasText`、`text`、`label`、`truncated`、`path`（`android` 或 `shizuku`）及 `capturedAt`。只取首项已有文本，最多 10000 个 UTF-16 字符，标签最多 200 个字符；非文本内容返回 `hasText: false, text: null`，不读取 URI 或 Intent 所指向的内容。两条路径均返回空值时报 `CLIPBOARD_UNAVAILABLE`，不能将 Android 的空返回解释为“剪贴板没有内容”，因为后台拒绝读取也返回空值。
 - `phone_set_clipboard`：替换文本剪贴板，受独立工具和操作授权控制；Android 可能显示正常的剪贴板隐私提示。
@@ -214,6 +214,16 @@ Bridge 将来自 MCP 的工具调用封装为 JSON 请求包发送给手机端�
 - **成功时** `data.results` 按输入顺序返回各步的 `{ok, data}`。运行中出现错误时顶层为 `ok: false`，MCP 标记 `isError`。`error.step` 从 1 开始，指出按输入顺序首个失败步骤。`error.results` 保留已返回的各项结果，失败项为 `{ok: false, error}`。预检拒绝、取消、超时或断线时可能没有逐项回执。操作结果未知会标记 `outcomeUnknown: true`。先观察设备状态，不要自动重放整批或已执行的动作。
 
 ### 5. 执行路径与状态
+
+完整 `phone_status` 通过 `appMode` 说明如何解释 `apps`。每个条目仍以包名为键，`read` 和 `operate` 为实际允许值。
+
+| `appMode` | `apps` 内容 | 未列出的应用 |
+| --- | --- | --- |
+| `allowlist` 或旧版缺少此字段 | 白名单保存的逐项设置 | 默认拒绝 |
+| `blocklist` | 读取或操作受到限制的应用 | 默认允许读取和操作 |
+| `yolo` | 空对象，两份名单均不生效 | 允许读取和操作 |
+
+该模式也用于通知来源和附加窗口的授权检查。桥自身界面、无法核实归属的窗口仍不可访问。两级暂停、工具权限、系统权限和独立解锁授权继续生效。
 
 坐标点击与长按、滑动、无节点文本输入、返回和通用按键会先使用受限的 ADB 等效输入通道（非 Root Shizuku shell UID 2000）；通道在动作开始前不可用时才回退到无障碍。节点操作、无法安全编码的多行输入和已开始但结果不明的动作不会换路重放。`phone_status.permissions` 与设置页显示 `adbInput`、`notificationAccess`、`mediaImages` 和 `mediaVideos` 的实际状态。
 
@@ -302,7 +312,7 @@ Bridge 可主动发送取消消息：
 | `PAUSED` | 用户在手机端开启了“暂停全部访问”。 |
 | `OPERATIONS_PAUSED` | 用户在手机端开启了“暂停操作”（读取类工具仍可能可用）。 |
 | `CAPABILITY_DENIED` | 请求对应的工具权限（如 `phone_location`、`phone_screenshot`）未开启。 |
-| `APP_DENIED` | 目标应用包名未加入用户的读取或操作白名单。 |
+| `APP_DENIED` | 目标应用、可见窗口或控件所属应用的读取或操作被拒绝，或目标为桥自身界面。 |
 | `APP_CHANGED` | 预期操作的前台应用在动作触发瞬间发生了切换。 |
 | `RESULT_TOO_LARGE` | 批次读取数据超出累计上限，请缩小查询范围或分页。 |
 | `UI_NOT_FOUND` | 没有找到精确目标，或等待界面匹配超时。 |

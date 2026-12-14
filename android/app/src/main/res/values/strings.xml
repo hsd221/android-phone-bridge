@@ -107,7 +107,7 @@
     <string name="pause_operations">暂停操作</string>
     <string name="pause_operations_detail">保留读取设置；全部访问暂停时，读取也不可用。</string>
     <string name="app_scope">应用范围</string>
-    <string name="app_scope_detail">新应用默认禁止。读取与操作分别配置；本应用的设置始终禁止远程访问。键盘、系统弹窗及覆盖层也需要单独授权。</string>
+    <string name="app_scope_detail">授权模式也适用于键盘、系统弹窗和覆盖层。手机工具桥始终禁止远程访问自身界面。</string>
     <string name="app_permissions">应用权限</string>
     <string name="capabilities">工具权限</string>
     <string name="capabilities_detail">工具权限、应用授权和系统权限需要同时满足。通用操作可能触发发送、支付等按钮，请按需要开放。</string>
@@ -203,7 +203,7 @@
     <string name="shizuku_optional">SHIZUKU · 可选增强</string>
     <string name="shizuku_optional_detail">支持非 Root 模式下的应用启动、本地解锁与后台剪贴板读取。启动与解锁可回退无障碍；剪贴板读取仍受系统限制。重启手机后通常需重新启动 Shizuku。</string>
     <string name="shizuku_enhancement">Shizuku 增强</string>
-    <string name="shizuku_enhancement_detail">可用时优先启动已授权应用、执行单独授权的本地解锁，以及在未锁屏时读取已授权的剪贴板。</string>
+    <string name="shizuku_enhancement_detail">可用时在应用权限页补充隐藏应用，并优先用于已授权的启动、输入、本地解锁和未锁屏时的剪贴板读取。</string>
     <string name="authorization_failed">授权失败</string>
     <string name="app_version_footer">手机工具桥 %1$s · Android %2$s</string>
     <string name="checking_updates">正在检查更新…</string>
@@ -251,6 +251,28 @@
     <string name="back">返回</string>
     <string name="back_with_symbol">‹ 返回</string>
     <string name="app_permissions_title">应用权限</string>
+    <string name="app_mode_button">授权模式 · %1$s　›</string>
+    <string name="app_mode_title">选择应用授权模式</string>
+    <string name="mode_allowlist">白名单</string>
+    <string name="mode_blocklist">黑名单</string>
+    <string name="mode_yolo">YOLO 全部放开</string>
+    <string name="confirm_allowlist">恢复白名单中保存的读取和操作设置。未授权的应用默认禁止，黑名单设置会保留。</string>
+    <string name="confirm_blocklist">除黑名单限制的项目外，AI 可以读取和操作所有应用，包括隐藏和新装应用。银行、聊天和通知内容可能暴露。\n\n白名单会保留但暂不生效。工具开关、系统权限和暂停状态保持不变。</string>
+    <string name="confirm_yolo">AI 可以读取和操作所有应用，包括黑名单中的应用、隐藏应用和以后安装的应用。银行、聊天和通知内容可能暴露，AI 也可能代你执行操作。\n\n两份名单会保留但暂不生效。工具开关、系统权限和暂停状态保持不变。</string>
+    <string name="switch_mode">确认切换</string>
+    <string name="mode_saved">已切换为%1$s</string>
+    <plurals name="block_selected"><item quantity="other">同时禁止读取和操作已选的 %1$d 个应用</item></plurals>
+    <plurals name="blocklist_note"><item quantity="other">已限制 %1$d 个应用，排在列表前面。其他应用（含隐藏和新装应用）均允许读取和操作。选择应用后可批量禁止。</item></plurals>
+    <string name="yolo_note">所有应用均允许读取和操作，包括隐藏和新装应用。切换到白名单或黑名单可恢复逐项设置。</string>
+    <plurals name="blocklist_summary"><item quantity="other">黑名单 · 已限制 %1$d 个应用，其他应用允许读取和操作</item></plurals>
+    <string name="yolo_summary">YOLO · 所有应用均允许读取和操作</string>
+    <string name="recently_denied">最近拦截</string>
+    <string name="input_method">输入法</string>
+    <string name="shizuku_source">Shizuku</string>
+    <string name="catalog_shizuku_loading">正在通过 Shizuku 补充应用…</string>
+    <string name="catalog_local_unavailable">系统限制了应用列表。可查看输入法和最近拦截的应用，或手动添加包名。</string>
+    <plurals name="catalog_shizuku_added"><item quantity="other">Shizuku 补充了 %1$d 个应用</item></plurals>
+    <string name="catalog_shizuku_unavailable">未能通过 Shizuku 补充应用。仍可使用本机列表，检查连接和授权后可重新打开此页。</string>
     <string name="add_package">添加包名</string>
     <string name="search_apps">搜索应用名或包名</string>
     <string name="select_filtered">全选搜索结果</string>
@@ -265,6 +287,8 @@
     <string name="batch_title">批量设置 %1$d 个应用</string>
     <string name="allow_read_keep_operate">允许读取（保留操作设置）</string>
     <string name="allow_operate_keep_read">允许操作（保留读取设置）</string>
+    <string name="deny_read_keep_operate">禁止读取（保留操作设置）</string>
+    <string name="deny_operate_keep_read">禁止操作（保留读取设置）</string>
     <string name="allow_both">读取与操作全部允许</string>
     <string name="deny_both">读取与操作全部禁止</string>
     <string name="apps_updated">已更新 %1$d 个应用</string>
@@ -375,8 +399,8 @@
         <item quantity="other">显示 %1$d / 共 %2$d 个 · 已选 %3$d 个%4$s</item>
     </plurals>
     <plurals name="app_access_summary_count">
-        <item quantity="one">已配置 %1$d 个应用 · 允许读取 %2$d 个 · 允许操作 %3$d 个</item>
-        <item quantity="other">已配置 %1$d 个应用 · 允许读取 %2$d 个 · 允许操作 %3$d 个</item>
+        <item quantity="one">白名单 · 已配置 %1$d 个应用 · 允许读取 %2$d 个 · 允许操作 %3$d 个</item>
+        <item quantity="other">白名单 · 已配置 %1$d 个应用 · 允许读取 %2$d 个 · 允许操作 %3$d 个</item>
     </plurals>
     <plurals name="app_permission_scope_count">
         <item quantity="one">一键开启覆盖全部 %1$d 个应用（含筛选外）的读取、操作与全部工具。系统权限与暂停状态保持当前设置；未列出和新装应用默认禁止。</item>

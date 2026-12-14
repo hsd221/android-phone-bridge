@@ -42,8 +42,19 @@ class BridgePrefs(private val context: Context) {
     var unlockEnabled: Boolean
         get() = preferences.getBoolean("unlockEnabled", false)
         set(value) { setFlag("unlockEnabled", value); if (!value) UnlockDiagnostics.clear() }
+    private val appMode get() = AppMode.from(preferences.getString("appMode", null))
+
+    private fun appRules(mode: AppMode) = when (mode) {
+        AppMode.ALLOWLIST -> JSONObject(preferences.getString("apps", "{}")!!)
+        AppMode.BLOCKLIST -> JSONObject(preferences.getString("appRestrictions", "{}")!!)
+        AppMode.YOLO -> JSONObject()
+    }
+
+    fun configuredPackages(): Set<String> = AppMode.entries.flatMap { appRules(it).keys().asSequence() }.toSet()
+
     fun policy(): AccessPolicy {
-        val apps = JSONObject(preferences.getString("apps", "{}")!!)
+        val mode = appMode
+        val apps = appRules(mode)
         val legacyCapabilities = Capability.entries.filter { preferences.getBoolean("cap_${it.name}", false) }.toSet()
         val configured = preferences.getBoolean("tool_permissions_configured", false) ||
             BridgeTools.all.any { preferences.contains("tool_$it") }
@@ -63,6 +74,7 @@ class BridgePrefs(private val context: Context) {
             unlockEnabled = unlockEnabled,
             tools = tools,
             toolPermissionsConfigured = configured,
+            appMode = mode,
         )
     }
     fun setApp(packageName: String, access: AppAccess) {
@@ -72,14 +84,19 @@ class BridgePrefs(private val context: Context) {
     fun setCapabilities(enabled: Boolean) = setPermissions(capabilities = if (enabled) Capability.entries.toSet() else emptySet())
     fun setTools(enabled: Boolean) = setPermissions(tools = if (enabled) BridgeTools.all.toSet() else emptySet())
     /** One durable transaction, including when all applications and tool permissions are enabled together. */
-    fun setPermissions(updates: Map<String, AppAccess> = emptyMap(), capabilities: Set<Capability>? = null, tools: Set<String>? = null) {
+    fun setPermissions(updates: Map<String, AppAccess> = emptyMap(), capabilities: Set<Capability>? = null,
+                       tools: Set<String>? = null, mode: AppMode? = null) {
         val editor = preferences.edit()
+        if (mode != null) editor.putString("appMode", mode.id)
         if (updates.isNotEmpty()) {
-            val apps = JSONObject(preferences.getString("apps", "{}")!!)
+            val target = mode ?: appMode
+            check(target != AppMode.YOLO) { text(R.string.err_permissions_save_failed) }
+            val apps = appRules(target)
             updates.forEach { (packageName, access) ->
-                apps.put(packageName, JSONObject().put("read", access.read).put("operate", access.operate))
+                if (target == AppMode.BLOCKLIST && access == target.defaultAccess) apps.remove(packageName)
+                else apps.put(packageName, JSONObject().put("read", access.read).put("operate", access.operate))
             }
-            editor.putString("apps", apps.toString())
+            editor.putString(if (target == AppMode.BLOCKLIST) "appRestrictions" else "apps", apps.toString())
         }
         val selectedTools = when {
             tools != null -> tools.intersect(BridgeTools.all.toSet())

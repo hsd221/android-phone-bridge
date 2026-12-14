@@ -41,10 +41,11 @@ try {
   await adb('install', '-r', resolve('android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk'));
   await resetBridge();
   await adb('shell', 'pm', 'clear', 'io.github.hsd221.phonebridge.demo');
+  if (enhanced) await adb('shell', 'pm', 'grant', 'io.github.hsd221.phonebridge', 'moe.shizuku.manager.permission.API_V23');
   const permissionUi = await adb('shell', 'am', 'instrument', '-w', '-r', '-e', 'class', 'io.github.hsd221.phonebridge.PermissionManagementTest',
-    '-e', 'permissionUiTest', 'true', 'io.github.hsd221.phonebridge.test/androidx.test.runner.AndroidJUnitRunner');
+    '-e', 'permissionUiTest', 'true', '-e', 'shizuku', String(enhanced), 'io.github.hsd221.phonebridge.test/androidx.test.runner.AndroidJUnitRunner');
   process.stdout.write(permissionUi);
-  if (!permissionUi.includes('OK (3 tests)') || permissionUi.includes('FAILURES')) throw new Error('Permission management tests failed');
+  if (!permissionUi.includes('OK (6 tests)') || permissionUi.includes('FAILURES')) throw new Error('Permission management tests failed');
   const frontendUi = await adb('shell', 'am', 'instrument', '-w', '-r', '-e', 'class', 'io.github.hsd221.phonebridge.FrontendInteractionTest',
     '-e', 'permissionUiTest', 'true', 'io.github.hsd221.phonebridge.test/androidx.test.runner.AndroidJUnitRunner');
   process.stdout.write(frontendUi);

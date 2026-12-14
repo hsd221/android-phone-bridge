@@ -108,7 +108,7 @@
     <string name="pause_operations">Pause operations</string>
     <string name="pause_operations_detail">Keep read access settings; reading is also unavailable while all access is paused.</string>
     <string name="app_scope">App scope</string>
-    <string name="app_scope_detail">New apps are denied by default. Configure reading and operations separately; this app\'s settings always remain inaccessible remotely. Keyboards, system dialogs, and overlays require separate authorization.</string>
+    <string name="app_scope_detail">The app access mode also covers keyboards, system dialogs, and overlays. Remote access to the bridge interface is always blocked.</string>
     <string name="app_permissions">App permissions</string>
     <string name="capabilities">Tool permissions</string>
     <string name="capabilities_detail">Tool permissions, app grants, and system permissions must all allow access. Generic operations may trigger send or payment buttons, so enable them only as needed.</string>
@@ -204,7 +204,7 @@
     <string name="shizuku_optional">SHIZUKU · Optional enhancement</string>
     <string name="shizuku_optional_detail">Supports app launching, local unlock, and background clipboard reads without root. Launching and unlock can fall back to accessibility; clipboard access remains subject to Android restrictions. Shizuku usually needs to be started again after a reboot.</string>
     <string name="shizuku_enhancement">Shizuku enhancement</string>
-    <string name="shizuku_enhancement_detail">When available, prefer it for launching authorized apps, separately authorized local unlocks, and authorized clipboard reads while the phone is unlocked.</string>
+    <string name="shizuku_enhancement_detail">When available, include hidden apps in App permissions and prefer Shizuku for authorized launches, input, local unlocks, and clipboard reads while unlocked.</string>
     <string name="authorization_failed">Authorization failed</string>
     <string name="app_version_footer">Phone Bridge %1$s · Android %2$s</string>
     <string name="checking_updates">Checking for updates…</string>
@@ -252,6 +252,40 @@
     <string name="back">Back</string>
     <string name="back_with_symbol">‹ Back</string>
     <string name="app_permissions_title">App permissions</string>
+    <string name="app_mode_button">Access mode · %1$s  ›</string>
+    <string name="app_mode_title">Choose app access mode</string>
+    <string name="mode_allowlist">Allowlist</string>
+    <string name="mode_blocklist">Blocklist</string>
+    <string name="mode_yolo">YOLO (allow all)</string>
+    <string name="confirm_allowlist">Restore saved allowlist permissions for reading and operations. Other apps are denied by default. Your blocklist is saved.</string>
+    <string name="confirm_blocklist">AI can read and operate all apps except as restricted by the blocklist, including hidden and newly installed apps. This can expose banking details, chats, and notifications.\n\nYour allowlist is saved but inactive. Tool switches, system permissions, and pauses stay unchanged.</string>
+    <string name="confirm_yolo">AI can read and operate all apps, including blocked, hidden, and newly installed apps. This can expose banking details, chats, and notifications and allow actions on your behalf.\n\nBoth lists are saved but inactive. Tool switches, system permissions, and pauses stay unchanged.</string>
+    <string name="switch_mode">Switch mode</string>
+    <string name="mode_saved">Switched to %1$s</string>
+    <plurals name="block_selected">
+        <item quantity="one">Also block reading and operations for %1$d selected app</item>
+        <item quantity="other">Also block reading and operations for %1$d selected apps</item>
+    </plurals>
+    <plurals name="blocklist_note">
+        <item quantity="one">%1$d restricted app appears first. All others allow reading and operations, including hidden and new apps. Select apps to block in bulk.</item>
+        <item quantity="other">%1$d restricted apps appear first. All others allow reading and operations, including hidden and new apps. Select apps to block in bulk.</item>
+    </plurals>
+    <string name="yolo_note">Reading and operations are allowed for all apps, including hidden and new apps. Switch to the allowlist or blocklist to edit individual permissions.</string>
+    <plurals name="blocklist_summary">
+        <item quantity="one">Blocklist · %1$d restricted app. All others allow reading and operations.</item>
+        <item quantity="other">Blocklist · %1$d restricted apps. All others allow reading and operations.</item>
+    </plurals>
+    <string name="yolo_summary">YOLO · All apps allow reading and operations</string>
+    <string name="recently_denied">Recently blocked</string>
+    <string name="input_method">Keyboard</string>
+    <string name="shizuku_source">Shizuku</string>
+    <string name="catalog_shizuku_loading">Checking for more apps with Shizuku…</string>
+    <string name="catalog_local_unavailable">Android restricted the app list. Check keyboards and recently blocked apps, or add a package manually.</string>
+    <plurals name="catalog_shizuku_added">
+        <item quantity="one">%1$d additional app from Shizuku</item>
+        <item quantity="other">%1$d additional apps from Shizuku</item>
+    </plurals>
+    <string name="catalog_shizuku_unavailable">Shizuku could not load more apps. The local list is still available. Check the connection and authorization, then reopen this page.</string>
     <string name="add_package">Add package</string>
     <string name="search_apps">Search app name or package</string>
     <string name="select_filtered">Select all results</string>
@@ -266,6 +300,8 @@
     <string name="batch_title">Batch settings for %1$d apps</string>
     <string name="allow_read_keep_operate">Allow reading (keep operation setting)</string>
     <string name="allow_operate_keep_read">Allow operations (keep reading setting)</string>
+    <string name="deny_read_keep_operate">Deny reading (keep operation setting)</string>
+    <string name="deny_operate_keep_read">Deny operations (keep reading setting)</string>
     <string name="allow_both">Allow reading and operations</string>
     <string name="deny_both">Deny reading and operations</string>
     <string name="apps_updated">Updated %1$d apps</string>
@@ -378,8 +414,8 @@ Go back and reopen this page.</string>
         <item quantity="other">Showing %1$d of %2$d apps · %3$d selected%4$s</item>
     </plurals>
     <plurals name="app_access_summary_count">
-        <item quantity="one">%1$d app configured · %2$d allow reading · %3$d allow operations</item>
-        <item quantity="other">%1$d apps configured · %2$d allow reading · %3$d allow operations</item>
+        <item quantity="one">Allowlist · %1$d app configured · %2$d allow reading · %3$d allow operations</item>
+        <item quantity="other">Allowlist · %1$d apps configured · %2$d allow reading · %3$d allow operations</item>
     </plurals>
     <plurals name="app_permission_scope_count">
         <item quantity="one">Enable reading, operations, and all tools for all %1$d app, including filtered apps. System grants and pause state stay unchanged; unlisted and newly installed apps remain denied.</item>

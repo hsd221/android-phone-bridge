@@ -15,6 +15,9 @@ internal fun JSONObject.requireOnly(keys: Set<String>) {
 }
 
 private val packagePattern = Regex("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+")
+// 系统窗口还可能由单段包名 android 持有，远程工具的入参仍要求完整包名。
+internal fun isAppPackage(name: String) = name == "android" || (name.length <= 255 && packagePattern.matches(name))
+
 internal fun requirePackage(value: Any?) {
     if (value !is String || value.length > 255 || !packagePattern.matches(value)) {
         throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_package_name_invalid))

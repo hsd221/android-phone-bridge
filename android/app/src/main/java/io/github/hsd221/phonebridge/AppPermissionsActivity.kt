@@ -1,6 +1,5 @@
 package io.github.hsd221.phonebridge
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.pm.PackageManager
@@ -33,15 +32,15 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.Collator
 
 class AppPermissionsActivity : Activity() {
-    private data class AppEntry(val packageName: String, val label: String)
-    private data class AppRow(val selection: CheckBox, val name: TextView, val pkg: TextView, val access: TextView, val configure: Button)
+    private data class AppRow(val selection: CheckBox, val labels: LinearLayout, val name: TextView, val pkg: TextView, val access: TextView, val configure: Button)
     private lateinit var ui: BridgeUi
     private lateinit var prefs: BridgePrefs
     private lateinit var search: EditText
     private lateinit var summary: TextView
+    private lateinit var modeButton: Button
+    private lateinit var catalogNote: TextView
     private lateinit var bulkButton: Button
     private lateinit var allButton: Button
     private lateinit var selectButton: Button
@@ -52,7 +51,9 @@ class AppPermissionsActivity : Activity() {
     private val selected = mutableSetOf<String>()
     private var apps = emptyList<AppEntry>()
     private var filtered = emptyList<AppEntry>()
-    private var accesses = emptyMap<String, AppAccess>()
+    private var recent = emptyList<String>()
+    private lateinit var policy: AccessPolicy
+    private val editable get() = policy.appMode != AppMode.YOLO
     private var loaded = false
     private val adapter = object : BaseAdapter() {
         override fun getCount() = filtered.size
@@ -68,7 +69,6 @@ class AppPermissionsActivity : Activity() {
                 addView(check, LinearLayout.LayoutParams(ui.dp(48), -2))
                 val labels = ui.column().apply {
                     setOnClickListener { check.performClick() }
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                     background = ui.pressSurface(android.graphics.Color.TRANSPARENT, 12)
                 }
                 val name = ui.text("", 16f, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
@@ -78,16 +78,22 @@ class AppPermissionsActivity : Activity() {
                 addView(labels, LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = ui.dp(8) })
                 val configure = ui.button(getString(R.string.app_permission), ButtonKind.SECONDARY) { }
                 addView(configure, LinearLayout.LayoutParams(-2, -2))
-                tag = AppRow(check, name, pkg, access, configure)
+                tag = AppRow(check, labels, name, pkg, access, configure)
             }
             val holder = row.tag as AppRow
             val app = getItem(position)
-            val access = accesses[app.packageName] ?: AppAccess()
+            val access = policy.appAccess(app.packageName)
             holder.name.text = app.label; holder.pkg.text = app.packageName
-            holder.access.text = accessDescription(access)
+            holder.pkg.visibility = if (app.label == app.packageName) View.GONE else View.VISIBLE
+            val description = (sourceLabels(app) + accessDescription(access)).joinToString(" · ")
+            holder.access.text = description
             holder.access.setTextColor(if (access.read || access.operate) ui.success else ui.secondary)
+            holder.labels.isClickable = editable
+            holder.labels.importantForAccessibility = if (editable) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+            holder.configure.visibility = if (editable) View.VISIBLE else View.GONE
             holder.selection.apply {
-                setOnCheckedChangeListener(null); contentDescription = getString(R.string.select_app, app.label, app.packageName, accessDescription(access))
+                visibility = if (editable) View.VISIBLE else View.GONE
+                setOnCheckedChangeListener(null); contentDescription = getString(R.string.select_app, app.label, app.packageName, description)
                 isChecked = app.packageName in selected
                 setOnCheckedChangeListener { _, checked ->
                     if (checked) selected.add(app.packageName) else selected.remove(app.packageName)
@@ -102,7 +108,7 @@ class AppPermissionsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ui = BridgeUi(this); prefs = BridgePrefs(this)
+        ui = BridgeUi(this); prefs = BridgePrefs(this); policy = prefs.policy()
         selected.addAll(savedInstanceState?.getStringArrayList("selectedApps") ?: emptyList())
         val root = FrameLayout(this)
         val body = ui.column().apply { setPadding(ui.dp(20), ui.dp(if (ui.compact) 4 else 12), ui.dp(20), ui.dp(10)) }
@@ -141,6 +147,9 @@ class AppPermissionsActivity : Activity() {
             isVerticalScrollBarEnabled = false; setHeaderDividersEnabled(false)
         }
         val controls = ui.column().apply { setPadding(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(8)) }
+        modeButton = ui.addButton(controls, "", ButtonKind.SECONDARY, R.id.app_mode) { chooseMode() }
+        catalogNote = ui.text("", 13f, tint = ui.secondary).apply { visibility = View.GONE }
+        controls.addView(catalogNote, ui.gap(top = 4, bottom = 4, side = 2))
         val selectionRow = ui.row()
         selectButton = ui.button(getString(R.string.select_filtered), ButtonKind.QUIET, R.id.select_filtered_apps) {
             selected.addAll(filtered.map { it.packageName }); adapter.notifyDataSetChanged(); updateSelection()
@@ -183,14 +192,50 @@ class AppPermissionsActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { filterApps() }
             override fun afterTextChanged(s: Editable?) = Unit
         })
-        updateSelection(); loadCatalog()
+        loadCatalog()
     }
+    private fun sourceLabels(app: AppEntry) = listOfNotNull(
+        if (app.recentlyDenied) getString(R.string.recently_denied) else null,
+        if (app.imeLabel != null) getString(R.string.input_method) else null,
+        if (app.fromShizuku) getString(R.string.shizuku_source) else null,
+    )
+    private fun recentDenials() = PhoneAccessibilityService.instance?.deniedApps?.snapshot().orEmpty()
     private fun loadCatalog() {
+        loaded = false
+        summary.setText(R.string.loading_apps)
+        catalogNote.visibility = View.GONE
+        updateSelection()
         scope.launch {
             try {
-                apps = withContext(Dispatchers.IO) { loadApps() }
+                val (installed, methods) = withContext(Dispatchers.IO) {
+                    val visible = try { localApps() } catch (_: SecurityException) { null }
+                    visible to inputMethods()
+                }
+                if (installed == null) {
+                    catalogNote.visibility = View.VISIBLE
+                    catalogNote.setText(R.string.catalog_local_unavailable)
+                }
+                suspend fun merge(shell: Map<String, String>) {
+                    recent = recentDenials()
+                    apps = withContext(Dispatchers.Default) {
+                        appCatalog(installed.orEmpty(), methods, prefs.configuredPackages(), recent, shell)
+                    }
+                    filterApps()
+                }
+                merge(emptyMap())
+                if (prefs.shizukuEnabled) {
+                    catalogNote.visibility = View.VISIBLE
+                    catalogNote.setText(R.string.catalog_shizuku_loading)
+                    val shell = ShizukuSupport(applicationContext).installedApps(prefs)
+                    if (shell == null) catalogNote.setText(if (installed == null) R.string.catalog_local_unavailable else R.string.catalog_shizuku_unavailable)
+                    else {
+                        merge(shell)
+                        val added = apps.count { it.fromShizuku }
+                        catalogNote.text = resources.getQuantityString(R.plurals.catalog_shizuku_added, added, added)
+                    }
+                }
                 selected.retainAll(apps.map { it.packageName }.toSet())
-                accesses = prefs.policy().apps; loaded = true; filterApps()
+                loaded = true; filterApps()
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { summary.text = getString(R.string.catalog_error); emptyState.setText(R.string.catalog_load_error) }
         }
@@ -198,7 +243,9 @@ class AppPermissionsActivity : Activity() {
     override fun onResume() {
         super.onResume(); BridgeService.activityVisible = true
         if (prefs.identity != null || prefs.pendingRevocation != null) BridgeService.start(this)
-        accesses = prefs.policy().apps; adapter.notifyDataSetChanged()
+        policy = prefs.policy()
+        if (loaded && recent != recentDenials()) loadCatalog()
+        else if (loaded) filterApps()
     }
     override fun onPause() { BridgeService.activityVisible = false; super.onPause() }
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
@@ -206,27 +253,17 @@ class AppPermissionsActivity : Activity() {
         outState.putStringArrayList("selectedApps", ArrayList(selected)); outState.putString("query", search.text.toString())
         super.onSaveInstanceState(outState)
     }
-    // Android 11+ may hide non-launcher packages; keep configured packages and state this scope.
-    @SuppressLint("QueryPermissionsNeeded")
-    private fun loadApps(): List<AppEntry> {
-        val entries = packageManager.getInstalledApplications(0).associate { info ->
-            info.packageName to AppEntry(info.packageName, info.loadLabel(packageManager).toString())
-        }.toMutableMap()
-        prefs.policy().apps.keys.forEach { pkg -> entries.putIfAbsent(pkg, appEntry(pkg)) }
-        entries.remove(packageName); return sorted(entries.values)
-    }
     private fun appEntry(pkg: String): AppEntry {
+        apps.firstOrNull { it.packageName == pkg }?.let { return it }
         val label = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() }
         catch (_: PackageManager.NameNotFoundException) { pkg }
         return AppEntry(pkg, label)
     }
-    private fun sorted(entries: Collection<AppEntry>): List<AppEntry> {
-        val collator = Collator.getInstance()
-        return entries.sortedWith { a, b -> collator.compare(a.label, b.label).takeIf { it != 0 } ?: a.packageName.compareTo(b.packageName) }
-    }
     private fun filterApps() {
         val query = search.text.toString().trim()
-        filtered = apps.filter { it.label.contains(query, true) || it.packageName.contains(query, true) }
+        filtered = apps.filter { app -> app.matches(query) || sourceLabels(app).any { it.contains(query, true) } }.let { matches ->
+            if (policy.appMode == AppMode.BLOCKLIST) matches.sortedByDescending { it.packageName in policy.apps } else matches
+        }
         emptyState.text = if (query.isBlank()) getString(R.string.empty_apps) else getString(R.string.no_matching_apps)
         emptyState.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
         adapter.notifyDataSetChanged(); updateSelection()
@@ -237,21 +274,76 @@ class AppPermissionsActivity : Activity() {
             summary.text = resources.getQuantityString(R.plurals.app_permission_summary_count, filtered.size, filtered.size, apps.size, selected.size,
                 if (hidden > 0) getString(R.string.app_permission_hidden, hidden) else "")
         }
+        modeButton.text = getString(R.string.app_mode_button, modeLabel(policy.appMode))
+        modeButton.setTextColor(if (policy.appMode == AppMode.ALLOWLIST) ui.accent else ui.warning)
+        val editing = if (editable) View.VISIBLE else View.GONE
+        findViewById<Button>(R.id.add_app_package).visibility = editing
+        bulkButton.visibility = editing; selectButton.visibility = editing; clearButton.visibility = editing
+        allButton.visibility = if (policy.appMode == AppMode.ALLOWLIST) View.VISIBLE else View.GONE
         bulkButton.text = getString(R.string.app_permission_bulk, selected.size)
-        bulkButton.isEnabled = loaded && selected.isNotEmpty()
-        selectButton.isEnabled = loaded && filtered.isNotEmpty(); clearButton.isEnabled = selected.isNotEmpty(); allButton.isEnabled = loaded
-        scopeNote.text = if (ui.compact) resources.getQuantityString(R.plurals.app_permission_scope_compact_count, apps.size, apps.size)
-        else resources.getQuantityString(R.plurals.app_permission_scope_count, apps.size, apps.size)
+        bulkButton.isEnabled = editable && loaded && selected.isNotEmpty()
+        selectButton.isEnabled = editable && loaded && filtered.isNotEmpty(); clearButton.isEnabled = selected.isNotEmpty()
+        allButton.isEnabled = loaded && policy.appMode == AppMode.ALLOWLIST
+        scopeNote.text = when (policy.appMode) {
+            AppMode.ALLOWLIST -> resources.getQuantityString(if (ui.compact) R.plurals.app_permission_scope_compact_count else R.plurals.app_permission_scope_count, apps.size, apps.size)
+            AppMode.BLOCKLIST -> resources.getQuantityString(R.plurals.blocklist_note, policy.apps.size, policy.apps.size)
+            AppMode.YOLO -> getString(R.string.yolo_note)
+        }
+        scopeNote.setTextColor(if (policy.appMode == AppMode.ALLOWLIST) ui.secondary else ui.warning)
+    }
+    private fun modeLabel(mode: AppMode) = getString(when (mode) {
+        AppMode.ALLOWLIST -> R.string.mode_allowlist
+        AppMode.BLOCKLIST -> R.string.mode_blocklist
+        AppMode.YOLO -> R.string.mode_yolo
+    })
+    private fun chooseMode() {
+        val modes = AppMode.entries - policy.appMode
+        ui.showDialog(AlertDialog.Builder(this).setTitle(R.string.app_mode_title)
+            .setItems(modes.map(::modeLabel).toTypedArray()) { _, index -> confirmMode(modes[index]) }
+            .setNegativeButton(R.string.cancel, null).create())
+    }
+    private fun confirmMode(mode: AppMode) {
+        val targets = selected.toSet()
+        val dialog = AlertDialog.Builder(this).setTitle(modeLabel(mode))
+            .setMessage(when (mode) {
+                AppMode.ALLOWLIST -> R.string.confirm_allowlist
+                AppMode.BLOCKLIST -> R.string.confirm_blocklist
+                AppMode.YOLO -> R.string.confirm_yolo
+            }).setNegativeButton(R.string.cancel, null)
+        val blockSelected = if (mode == AppMode.BLOCKLIST && targets.isNotEmpty()) {
+            CheckBox(this).apply {
+                id = R.id.block_selected
+                text = resources.getQuantityString(R.plurals.block_selected, targets.size, targets.size)
+                setTextColor(ui.ink)
+                minimumHeight = ui.dp(48)
+                dialog.setView(ui.modalBody().also { it.addView(this) })
+            }
+        } else null
+        ui.showDialog(dialog.setPositiveButton(R.string.switch_mode) { _, _ ->
+            val restrictions = if (blockSelected?.isChecked == true) targets.associateWith { AppAccess() } else emptyMap()
+            save(getString(R.string.mode_saved, modeLabel(mode))) {
+                prefs.setPermissions(restrictions, mode = mode)
+                selected.clear()
+            }
+        }.create())
     }
     private fun batchActions() {
         val targets = selected.toSet()
+        val restrict = policy.appMode == AppMode.BLOCKLIST
+        val options = if (restrict) listOf(R.string.deny_read_keep_operate, R.string.deny_operate_keep_read, R.string.deny_both, R.string.allow_both)
+        else listOf(R.string.allow_read_keep_operate, R.string.allow_operate_keep_read, R.string.allow_both, R.string.deny_both)
         ui.showDialog(AlertDialog.Builder(this).setTitle(resources.getQuantityString(R.plurals.batch_title_count, targets.size, targets.size))
-            .setItems(arrayOf(getString(R.string.allow_read_keep_operate), getString(R.string.allow_operate_keep_read), getString(R.string.allow_both), getString(R.string.deny_both))) { _, action ->
+            .setItems(options.map { getString(it) }.toTypedArray()) { _, action ->
                 save(resources.getQuantityString(R.plurals.apps_updated_count, targets.size, targets.size)) {
-                    val current = prefs.policy().apps
+                    val current = prefs.policy()
                     prefs.setApps(targets.associateWith { pkg ->
-                        val access = current[pkg] ?: AppAccess()
-                        when (action) { 0 -> access.copy(read = true); 1 -> access.copy(operate = true); 2 -> AppAccess(true, true); else -> AppAccess() }
+                        val access = current.appAccess(pkg)
+                        when (action) {
+                            0 -> access.copy(read = !restrict)
+                            1 -> access.copy(operate = !restrict)
+                            2 -> AppAccess(!restrict, !restrict)
+                            else -> AppAccess(restrict, restrict)
+                        }
                     })
                 }
             }.setNegativeButton(getString(R.string.cancel), null).create())
@@ -267,13 +359,13 @@ class AppPermissionsActivity : Activity() {
         ui.showDialog(dialog)
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             val pkg = field.input.text.toString().trim()
-            if (!pkg.matches(Regex("[A-Za-z][\\w]*(\\.[\\w]+)+")) || pkg == packageName) { field.error(getString(R.string.invalid_package)); field.input.requestFocus() }
+            if (!isAppPackage(pkg) || pkg == packageName) { field.error(getString(R.string.invalid_package)); field.input.requestFocus() }
             else { dialog.dismiss(); editApp(pkg, showInSearch = true) }
         }
     }
     private fun editApp(pkg: String, showInSearch: Boolean = false) {
         val app = appEntry(pkg)
-        val access = prefs.policy().apps[pkg] ?: AppAccess()
+        val access = prefs.policy().appAccess(pkg)
         val body = ui.modalBody()
         body.addView(ui.text(pkg, 13f, tint = ui.secondary))
         val read = ui.toggle(getString(R.string.allow_read_screenshot), getString(R.string.read_screenshot_note), R.id.app_read) { }
@@ -286,14 +378,14 @@ class AppPermissionsActivity : Activity() {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
             if (save(getString(R.string.app_saved, app.label)) {
                 prefs.setApp(pkg, AppAccess(read.toggle.isChecked, operate.toggle.isChecked))
-                if (apps.none { it.packageName == pkg }) apps = sorted(apps + app)
+                if (apps.none { it.packageName == pkg }) apps = apps + app
                 if (showInSearch) search.setText(pkg)
             }) dialog.dismiss()
         }
     }
     private fun save(success: String, action: () -> Unit): Boolean {
         return try {
-            action(); accesses = prefs.policy().apps; filterApps()
+            action(); policy = prefs.policy(); filterApps()
             Toast.makeText(this, success, Toast.LENGTH_SHORT).show(); true
         } catch (error: Exception) {
             ui.showDialog(AlertDialog.Builder(this).setMessage(error.message ?: getString(R.string.save_error)).setPositiveButton(getString(R.string.acknowledge), null).create()); false
