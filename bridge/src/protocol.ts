@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const PROTOCOL_VERSION = 1;
-export const BRIDGE_VERSION = '0.3.1-pre.2';
+export const BRIDGE_VERSION = '0.3.1-pre.3';
 export const packageName = z.string().regex(/^[a-zA-Z][\w]*(\.[\w]+)+$/).max(255);
 const point = z.number().int().min(0).max(16384);
 const path = z.array(z.array(point).length(2)).min(2).max(16)
