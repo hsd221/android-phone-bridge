@@ -1,100 +1,223 @@
+<div align="center">
+
+<img src="docs/assets/logo.svg" width="84" alt="Android Phone Bridge Logo" />
+
 # Android Phone Bridge
 
-> 基于 MCP（Model Context Protocol）协议将安卓手机能力暴露给外部 AI Agent 的桥接系统。
+**Self-hosted MCP (Model Context Protocol) bridge that exposes Android 11+ screen context and UI actions to external AI agents — without root**
+
+**English** | [简体中文](README.zh-CN.md)
+
+[![Release](https://img.shields.io/github/v/release/hsd221/android-phone-bridge?include_prereleases&style=flat-square&label=Release)](https://github.com/hsd221/android-phone-bridge/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/hsd221/android-phone-bridge/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/hsd221/android-phone-bridge/actions)
+[![Android](https://img.shields.io/badge/Android-11%2B%20(API%2030%2B)-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/hsd221/android-phone-bridge/releases)
+[![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](package.json)
+[![License](https://img.shields.io/github/license/hsd221/android-phone-bridge?style=flat-square)](LICENSE)
+
+[Demo](#demo) · [Pairing & UI](#pairing--ui) · [Architecture](#architecture) · [MCP Tools](#mcp-tools) · [Quick Start](#quick-start) · [Documentation](#documentation)
+
+</div>
 
 ---
 
-### 项目背景与初衷
+## Demo
 
-Anthropic 的 Computer Use 让我们看到了大模型直接与操作系统图形界面交互的巨大潜力。用户可以让 Agent 观察屏幕、定位坐标并执行操作，从而在电脑端自主完成复杂任务。
+> [!TIP]
+> The phone connects **outbound** to the Bridge over WebSocket—no inbound ports or NAT tunneling on the device. All tools and apps start **denied by default**, with per-app grants and instant notification pauses.
 
-然而在日常生活中，大量关键信息、即时通知和生活场景实际上沉淀在安卓手机中。如果能够把手机的屏幕感知与交互能力同样安全地暴露给外部 Agent，大模型就能走出电脑桌面，真正融入更多现实场景。
-
-当前产品围绕两类按需能力提供单设备闭环：
-
-1. **理解上下文**：读取手机端状态、屏幕内容与即时上下文；
-2. **协助操作**：在用户明确授权的前提下，帮助用户在手机上完成界面查找、点击、滑动与文本输入等日常操作；
-
-#### 核心设计考量
-
-- **手机定位于纯粹的感知与执行工具**：  
-  移动端应用不承载复杂的学习与推理逻辑，仅作为外部 Agent 的“眼睛与双手”。所有的认知、规划与决策完全交由宿主机上运行的 Agent Harness（例如 Claude Desktop 或自建系统）处理，保持移动端轻量稳定。
-- **以普通未 Root 设备为基础，兼顾现实与安全性**：  
-  - 基础感知和操作使用 Android 无障碍及系统权限；可选增强仅接受非 Root Shizuku 的 shell UID 2000。
-  - 远端工具使用固定参数和预定义动作，覆盖 UI、手势及系统按键，不提供通用 Shell 接口。
-  - Shizuku 为应用启动、本地解锁、固定输入及后台剪贴板读取提供受限增强；动作开始前不可用时回退无障碍，已开始的动作不会换路重放。
-- **人机协同与用户最高控制权**：  
-  在控制权规则上，用户始终拥有最高优先级，可随时收回控制。我们并未将“用户正在使用手机”一律作为禁止 AI 操作的硬性条件，因为现实中存在大量人机协同场景；经用户明确授权，AI 在用户使用手机期间亦可执行操作。系统通过能力与应用默认全拒绝、细粒度分权授权，以及在手机前台通知中提供即时“暂停操作”或“暂停全部访问”，确保用户对控制权拥有绝对掌控。
-- **手机主动出站，适配移动网络**：  
-  移动网络（Wi-Fi 与蜂窝数据）经常切换且处于运营商 NAT 之后，手机无法直接作为服务端监听入站端口。系统采用中继拓扑：手机作为客户端主动向 Bridge 建立 WebSocket 长连接，Bridge 再向上通过标准 MCP 协议对接外部系统，免去了复杂的内网穿透与公网端口监听。
-- **支持自建与多用户独立部署**：  
-  系统面向具备自行部署能力的用户设计，不依赖集中式的公共服务，支持任何人独立部署 Bridge 并连接自己的手机与 Agent。
+<div align="center">
+  <img src="docs/assets/demo-workflow.gif" alt="AI Agent controlling an Android phone via MCP" width="780" />
+  <p><sub>▲ Live capture: AI Agent calls MCP tools over Streamable HTTP to open the demo app, read the UI tree, type text, tap confirm, scroll, and capture a screenshot</sub></p>
+</div>
 
 ---
 
-### 核心能力一览
+## Pairing & UI
 
-- **21 项 MCP 工具**：
-  - 感知：设备状态 (`phone_status`)、设备信息 (`phone_device_info`)、应用列表 (`phone_apps`)、实时定位 (`phone_location`)、界面层级 (`phone_ui`)、屏幕截图 (`phone_screenshot`)、活动通知 (`phone_notifications`)、剪贴板 (`phone_clipboard`)、媒体元数据 (`phone_media`)、媒体内容 (`phone_media_read`)
-  - 操作：本地解锁 (`phone_unlock`)、主动锁屏 (`phone_lock`)、启动应用 (`phone_open_app`)、点击与长按 (`phone_tap`)、手势滑动 (`phone_swipe`)、复合手势 (`phone_gesture`)、文本输入 (`phone_input`)、系统返回 (`phone_back`)、通用按键 (`phone_key`)、写入剪贴板 (`phone_set_clipboard`)
-  - 批量调用 (`phone_batch`) 在一次请求内执行 1–8 步。依赖前一步的操作顺序执行，首错即停。互不依赖的不同读取工具可并行，结果按输入顺序返回。每一步都检查原工具授权，[参数及错误处理见协议](docs/PROTOCOL.md#4-批量调用)。
-- **精简查询**可用于状态、应用、通知、媒体和读屏，传入 `compact: true` 即可。应用可按名称或包名搜索并分页，读屏可筛选可操作控件。点击和输入可用 `target` 精确指定控件文字、描述或资源 ID，并用 `waitMs` 等待目标出现。
-- **复合手势**工具 `phone_gesture` 支持沿折线滑动、长按后连续拖动和双指缩放。需开启无障碍服务并单独授权，原有点击或滑动授权不会自动开启它。
-- **可选本地解锁**：
-  - 单独开启后，可唤醒手机并请求系统解除锁屏，支持在手机端配置数字 PIN、文字密码或图案；
-  - 锁屏凭据仅在手机本地加密保存与使用，解锁工具无参数，Bridge 和 AI 不接收凭据；
-  - 未识别的系统锁屏、指纹或人脸验证交给用户；一次输入未确认成功后停止自动尝试。
-- **主动锁屏**：`phone_lock` 在独立工具授权和当前窗口操作授权通过后，通过无障碍请求系统锁屏；升级后默认关闭，已锁屏时不会唤醒手机。调用后用 `phone_status.screen` 核对实际状态。
-- **后台剪贴板读取**：未锁屏时可使用用户启用并授权的非 Root Shizuku 读取文本。系统返回空值时明确报 `CLIPBOARD_UNAVAILABLE`，因为 Android 无法区分空剪贴板与拒绝访问；不会把 URI 或 Intent 转为文本读取。
-- **有界媒体内容读取**：`phone_media_read` 使用媒体列表中的图片或视频 URI，需独立开启工具并授予对应 Android 媒体权限；默认最多 1 MiB，可设为最多 4 MiB，超限直接拒绝。常见图片以 MCP 图像返回，其他媒体以二进制资源返回。
-- **细粒度权限控制**：
-  - 新装和从旧版升级均沿用白名单规则，未授权的应用默认禁止。可按应用分别配置读取和操作，也可切换到黑名单或 YOLO 模式。后两种模式会默认放行隐藏和新装的应用。
-  - “连接 / 访问 / 设置”三页导航，支持系统深色模式、大字体和即时状态刷新；
-  - “访问 → 应用权限”支持搜索、批量授权和手动添加包名。找不到键盘或系统组件时，可查看输入法和最近拦截的包，也可开启已授权的非 Root Shizuku 补充列表。
-  - 手机端通知栏支持快捷“暂停操作”或“暂停全部访问”。
-- **可靠的通信与异常处理**：
-  - 支持终端二维码与手机本地扫码配对，同时保留手动输入；
-  - 手机主动发起出站 WebSocket 长连接，断网自动退避重连；
-  - 手机凭据基于 Android Keystore (AES-GCM) 硬件级加密保存，Bridge 端仅存储散列值；
-  - 请求包含唯一 ID 与超时时间戳，超时或断网绝不重放副作用操作。
-- **可选 ADB 等效增强**：启用非 Root Shizuku 后，坐标点击与长按、滑动、文本输入、返回和通用按键会先走受限的 ADB 等效输入通道；通道在输入前不可用时回退无障碍，输入后失败不会重放。`phone_key` 支持 HOME、BACK、ENTER、TAB，省略预期包名时仍检查实际前台及全部可见窗口的操作授权。应用启动和本地解锁继续使用既有 Shizuku 路径。
-- **Agent 自省与视觉坐标辅助**：`phone_status.bridge` 提供运行中 Bridge 的版本、协议和工具清单，手机离线时仍可查询；截图返回 `scaleX`、`scaleY`，将截图坐标除以对应比例即可换算为物理坐标。UI 读取会继续遍历不可见容器中的可见子控件。
-- **系统授权状态可见**：通知读取、图片/视频读取和 ADB 输入等独占模式会在设置页显示当前可用性；缺少授权时工具返回明确错误，不会静默绕过系统权限。
+<table>
+  <tr>
+    <td width="52%" align="center">
+      <img src="docs/assets/pair-terminal-qr.png" alt="Terminal pairing QR code output" width="100%" />
+    </td>
+    <td width="48%" valign="middle">
+      <h3>Pair in a minute via terminal QR</h3>
+      <ol>
+        <li><b>Generate a code</b>: Run <code>pair</code> on your host or server to print a single-use 64-bit pairing code (valid for 5 minutes) and an ANSI QR code.</li>
+        <li><b>Scan from the phone</b>: Open <b>Connection → Scan to pair</b> in the app, verify the Bridge URL, and confirm pairing (manual entry is also supported).</li>
+        <li><b>Hardware-backed credentials</b>: The phone stores its long-lived token encrypted in Android Keystore (AES-GCM), while the Bridge stores only its SHA-256 hash.</li>
+      </ol>
+    </td>
+  </tr>
+</table>
+
+<p align="center"><b>Native Kotlin UI (automatically follows system light / dark theme; supports English &amp; Simplified Chinese)</b></p>
+
+<table align="center">
+  <tr>
+    <td align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ui-connection-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/assets/ui-connection-light.png" />
+        <img src="docs/assets/ui-connection-light.png" width="175" alt="Connection screen" />
+      </picture>
+      <br /><sub><b>Connection</b><br/>QR pairing &amp; status</sub>
+    </td>
+    <td align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ui-access-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/assets/ui-access-light.png" />
+        <img src="docs/assets/ui-access-light.png" width="175" alt="Access control screen" />
+      </picture>
+      <br /><sub><b>Access</b><br/>Two-tier pause &amp; tools</sub>
+    </td>
+    <td align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ui-apps-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/assets/ui-apps-light.png" />
+        <img src="docs/assets/ui-apps-light.png" width="175" alt="App permissions screen" />
+      </picture>
+      <br /><sub><b>App permissions</b><br/>Allowlist / Blocklist / YOLO</sub>
+    </td>
+    <td align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ui-settings-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/assets/ui-settings-light.png" />
+        <img src="docs/assets/ui-settings-light.png" width="175" alt="Settings screen" />
+      </picture>
+      <br /><sub><b>Settings</b><br/>System grants &amp; Live Updates</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
-### 文档导航
+## Architecture
 
-具体的部署流程、通信协议规范与架构设计详见以下技术文档：
+```mermaid
+flowchart LR
+    Agent["AI Agent / Harness"] -- "MCP (Streamable HTTP / stdio)" --> Bridge["Bridge Service (Node.js 22+)"]
+    Phone["Android App (Kotlin / API 30+)"] -- "Outbound WSS Connection" --> Bridge
+    Phone --> Gate["Permission Gate & Security Guards"]
+    Gate --> A11y["Accessibility Service / System APIs"]
+    Gate -. "Optional non-root" .-> Shizuku["Shizuku (shell UID 2000)"]
+```
 
-- 🚀 **[部署与使用指南 (docs/DEPLOYMENT.md)](docs/DEPLOYMENT.md)**  
-  Bridge 服务构建与启动、一次性配对码生成、手机端 APK 编译与安装、Agent Harness 接入（Streamable HTTP 与 stdio 模式）及生产反向代理配置。
-  支持 Docker Compose 与独立可执行程序部署；独立程序内嵌运行时，Compose 会持久保存配置与设备身份。
-- 📐 **[技术实现与架构设计 (docs/IMPLEMENTATION.md)](docs/IMPLEMENTATION.md)**  
-  模块职责划分、主动出站中继架构、无障碍截图实现机制、双重凭证隔离与安全边界考量。
-- **[Android 界面与组件 (docs/ANDROID-UI.md)](docs/ANDROID-UI.md)**
-  页面分工、权限范围、原生可复用组件及交互约定。
-- 🔌 **[通信协议规范 (docs/PROTOCOL.md)](docs/PROTOCOL.md)**  
-  Bridge 与手机端的 WebSocket 握手协议、消息格式契约、屏幕物理坐标换算公式与标准错误码速查。
-- 🧪 **[测试与设备验收记录 (docs/TESTING.md)](docs/TESTING.md)**  
-  自动化测试执行命令、Android 模拟器端到端闭环断言、CI 跨平台验证矩阵及真机验收规范。
+- **Phone as eyes & hands only**: Planning and reasoning stay in the host Agent Harness; the mobile app stays lightweight and supports human-in-the-loop co-use.
+- **Non-root baseline with optional Shizuku**: Core perception and input rely on Android Accessibility and standard permissions. Authorizing non-root **Shizuku (shell UID 2000)** enhances app launching, local unlock, coordinate/key input, and unlocked background clipboard reads—with **no generic shell tool exposed**.
+- **Sensitive-window & anti-replay guards**: Blocks remote access to Phone Bridge's own UI, lock screens, password keyboards, and unauthorized windows; keeps screens, screenshots, location, and typed text off Bridge logs/disk; and does not replay side-effect operations after disconnects.
 
 ---
 
-### 安装包交付
+## MCP Tools
 
-APK 通过本仓库的 [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) 交付，发布包附带对应的 `SHA256SUMS` 校验文件。
+Exposes **21 MCP tools** covering device perception, UI interaction, local lock/unlock, and multi-step batching:
 
-正式版使用 `v<版本>` 标签，预发布版使用 `v<版本>-pre.<序号>` 标签并在 GitHub 标注 Pre-release。正式安装包使用非调试 Release 构建，沿用已有发布证书以支持覆盖升级。
+- **Status & Sensing (10)**: `phone_status` · `phone_device_info` · `phone_apps` · `phone_ui` · `phone_screenshot` · `phone_notifications` · `phone_clipboard` · `phone_media` · `phone_media_read` · `phone_location`
+- **Actions & Control (10)**: `phone_open_app` · `phone_tap` · `phone_swipe` · `phone_gesture` · `phone_input` · `phone_back` · `phone_key` · `phone_set_clipboard` · `phone_lock` · `phone_unlock`
+- **Batching (1)**: `phone_batch` (1–8 sequential steps or parallel distinct reads per request)
 
-手机端每次打开或从后台返回时自动检查新版本，包含预发布版本；发现新版后会显示下载提示。也可在“设置 → 应用更新”手动检查，点击“前往下载”在浏览器中下载对应 APK，或通过“查看发布版本”打开完整发布列表。
+<details>
+<summary>Expand all 21 tools and key capabilities</summary>
 
-### 调用状态提示
+| Category | Tool | Capabilities |
+| :--- | :--- | :--- |
+| **Status & Sensing** | `phone_status` | Connection state, pause flags, screen/unlock state, tool grants, and Bridge version (Bridge info works even offline) |
+| | `phone_device_info` | Model, Android version, security patch, battery, display dimensions/density, locale, and time zone |
+| | `phone_apps` | Search launchable apps by label or package substring with pagination and compact output |
+| | `phone_ui` | Read visible accessibility node hierarchy with `query`, `actionableOnly`, and `waitMs` |
+| | `phone_screenshot` | Capture screen PNG with `scaleX` / `scaleY` ratios for physical coordinate mapping |
+| | `phone_notifications` | Read active notification titles and snippets from authorized apps |
+| | `phone_clipboard` | Read clipboard text while unlocked (background reads supported via authorized non-root Shizuku) |
+| | `phone_media` | List shared image/video metadata |
+| | `phone_media_read` | Bounded binary/image read from a `phone_media` URI (1 MiB default, 4 MiB max) |
+| | `phone_location` | Read current coordinates and accuracy (requires "Allow all the time" background location) |
+| **Actions & Control** | `phone_open_app` | Launch an authorized app by package name |
+| | `phone_tap` | Tap or long-press (50–2000 ms) by `nodeId`, unique exact `target`, or physical `x,y` |
+| | `phone_swipe` | Two-point swipe in physical screen coordinates |
+| | `phone_gesture` | Separately authorized continuous drag (`holdMs`), multi-point path, and two-finger pinch/zoom (`secondPath`) |
+| | `phone_input` | Set text on focused, `nodeId`, or `target` editable control (without auto-submit) |
+| | `phone_back` | Trigger Android Back navigation |
+| | `phone_key` | Separately authorized `HOME`, `BACK`, `ENTER`, or `TAB` key press |
+| | `phone_set_clipboard` | Replace device clipboard text |
+| | `phone_lock` | Separately authorized screen lock via Accessibility |
+| | `phone_unlock` | Separately authorized zero-argument (`{}`) wake and unlock using credentials stored only on the phone |
+| **Batching** | `phone_batch` | 1–8 steps in `sequence` (stop-on-error, optional `delayMs`) or `parallel` reads; no nesting or lock/unlock |
 
-在“设置 → 调用状态提示”中配置提示方式。连续调用共用一条通知，最后一次调用结束后保留 5 秒。展开通知可查看最近 3 条调用摘要、工具名和调用状态。暂停、修改授权或断开连接会立即清除提示。
+- **Compact responses (`compact: true`)**: Supported on `phone_status`, `phone_apps`, `phone_notifications`, `phone_media`, and `phone_ui`.
+- **Target waiting**: `phone_tap` and `phone_input` accept `target` + `waitMs` to wait for a unique control to appear before acting.
+- **Call status notifications**: Expandable notification shows target app/region and last 3 calls; optional Android 16+ Live Updates status chip.
 
-操作后，通知会尽量显示目标应用和屏幕区域，例如“点击 · 右下 · 计算器”。控件按中心位置标注，滑动和复合手势显示第一条轨迹的起止区域。批量调用按实际执行的工具显示。紧接着的读屏、截图或状态查询会列在展开的通知里，标题优先保留刚才的操作。提示不显示输入内容、界面文字、精确坐标、定位结果或请求编号，应用不保存调用历史。
+</details>
 
-- **实时胶囊**：默认关闭，使用 Android 标准 Live Updates。Android 16 及以上、应用通知与调用通知类别已开启，且系统允许实时更新时才可勾选；不满足条件时开关禁用并说明原因。胶囊是否展示及其外观由系统决定，通知栏保留同一条调用通知。
-- **空闲时隐藏通知**：打开“隐藏空闲连接通知”，在系统页面中仅关闭“手机工具桥连接”类别，保留应用整体通知与“工具调用状态”类别。后台连接继续运行，调用期间仍能显示状态；Android 的后台运行管理入口仍可能列出本应用。
-- **普通通知**在胶囊未开启或不满足条件时显示，保留时间相同。通知类别可通过“工具调用通知设置”单独管理。
+---
+
+## Quick Start
+
+### 1. Start the Bridge and generate a pairing code (Docker Compose)
+
+```sh
+cp .env.example .env    # Set BRIDGE_PUBLIC_URL to an HTTPS origin reachable from your phone
+docker compose up -d --build
+docker compose exec bridge node /app/dist/cli.js pair
+```
+
+<details>
+<summary>Other deployment options: GHCR image / standalone binary / Node.js 22+ source</summary>
+
+- **Prebuilt GHCR multi-arch image**: Set `PHONE_BRIDGE_IMAGE=ghcr.io/hsd221/android-phone-bridge:<version>` in `.env`, then run `docker compose pull && docker compose up -d --no-build`.
+- **Standalone executable** (from [Releases](https://github.com/hsd221/android-phone-bridge/releases)) or **Node.js 22+ source** (`npm ci && npm run build`):
+  ```sh
+  node dist/cli.js init --config bridge.config.json --public-url https://phone-bridge.example.com
+  node dist/cli.js serve --config bridge.config.json
+  # Generate QR code and one-time pairing code in a second terminal
+  node dist/cli.js pair --config bridge.config.json
+  ```
+- See the [Deployment Guide](docs/DEPLOYMENT-EN.md) for Caddy / native TLS reverse proxy setup and LAN HTTP development mode.
+
+</details>
+
+### 2. Install the APK and pair your phone
+
+1. Download `phone-bridge-<version>.apk` from [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) (verify `SHA256SUMS`; requires Android 11+).
+2. Open the **Connection** tab, tap **Scan to pair** (or enter the Bridge URL and one-time code manually; do not enter `harnessToken`).
+3. Open **Settings** and **Access** to enable Accessibility, background exemptions, desired tool toggles, and target app permissions.
+
+### 3. Connect your MCP client
+
+```json
+{
+  "mcpServers": {
+    "phone": {
+      "url": "https://phone-bridge.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer <harnessToken>"
+      }
+    }
+  }
+}
+```
+
+> Local `stdio` MCP clients can use `node /path/to/dist/cli.js mcp --config ...` or `docker compose exec -T bridge node /app/dist/cli.js mcp`; see [Deployment Guide](docs/DEPLOYMENT-EN.md).
+
+---
+
+## Documentation
+
+> [!IMPORTANT]
+> CI verifies the Bridge on Ubuntu and Windows, Docker smoke checks, and AOSP emulators (API 35 / 36 / 36.1). Background behavior and lock-screen layouts on vendor-customized ROMs should be validated on physical hardware following [TESTING-EN.md](docs/TESTING-EN.md).
+
+| Document (English) | Chinese Default | Scope |
+| :--- | :--- | :--- |
+| [Deployment & Usage (DEPLOYMENT-EN.md)](docs/DEPLOYMENT-EN.md) | [DEPLOYMENT.md](docs/DEPLOYMENT.md) | Docker, binaries, source builds, QR pairing, Caddy/systemd, credential revocation |
+| [Protocol Specification (PROTOCOL-EN.md)](docs/PROTOCOL-EN.md) | [PROTOCOL.md](docs/PROTOCOL.md) | WebSocket handshake, 21 tool contracts, coordinate scaling, batching, error codes |
+| [Implementation & Architecture (IMPLEMENTATION-EN.md)](docs/IMPLEMENTATION-EN.md) | [IMPLEMENTATION.md](docs/IMPLEMENTATION.md) | Module boundaries, outbound relay, credential isolation, multi-window checks, Shizuku & local unlock |
+| [Android UI & Components (ANDROID-UI-EN.md)](docs/ANDROID-UI-EN.md) | [ANDROID-UI.md](docs/ANDROID-UI.md) | Tab layout, Allowlist/Blocklist/YOLO modes, call notifications, localization & app updates |
+| [Testing & Verification (TESTING-EN.md)](docs/TESTING-EN.md) | [TESTING.md](docs/TESTING.md) | Automated checks, AOSP emulator E2E suites, CI matrix & 10-step real-device checklist |
+
+---
+
+<div align="center">
+
+Licensed under [Apache License 2.0](LICENSE) · Star the repository if you find it useful
+
+</div>

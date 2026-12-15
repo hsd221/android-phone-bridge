@@ -1,0 +1,345 @@
+[中文](PROTOCOL.md) | **English**
+
+# Phone Bridge Protocol Specification (Protocol v1)
+
+Wire protocol between the Bridge service and the Android client: pairing handshake, WebSocket session lifecycle, message contracts, and MCP tool mapping.
+
+---
+
+## 1. Transport Baseline
+
+1. **Transport Security**:
+   - Production traffic must use TLS (HTTPS and WSS).
+   - The Android client enforces standard system certificate chain validation and rejects arbitrary self-signed certificates.
+   - Plaintext HTTP/WS is permitted only for local development when explicitly enabled on both the Bridge (`allowInsecureLan: true`) and the Android app.
+2. **Connection Direction**:
+   - The phone always acts as a client, opening an outbound persistent WebSocket connection to `/device` on the Bridge.
+
+---
+
+## 2. Authentication and Device Pairing
+
+Pairing follows a **one-time code → long-lived device token → hashed server persistence** model. Only one phone is bound per Bridge instance; unpair or revoke before pairing a new device.
+
+### 1. Generate Pairing Code (Bridge)
+- **Endpoint**: `POST /admin/pair`
+- **Auth**: `Authorization: Bearer <harnessToken>`
+- **Rules**:
+  - Issues a 16-character uppercase hexadecimal string (64 bits of entropy) valid for 5 minutes.
+  - Generating a new code immediately invalidates any previous unused code.
+
+### 2. QR Payload Format
+CLI pairing QR codes carry UTF-8 JSON (versioned independently of WebSocket `protocol`):
+
+```json
+{
+  "type": "phone-bridge-pair",
+  "version": 1,
+  "url": "https://phone-bridge.example.com",
+  "code": "0123456789ABCDEF",
+  "expiresAt": 1794430000000
+}
+```
+
+`expiresAt` is a Unix timestamp in milliseconds (the snippet above illustrates the schema only). Payloads are capped at 4096 characters with no unknown keys. `url` must be an HTTP(S) origin with no credentials, path, query, or fragment; `code` is a 16-char uppercase hex string.
+
+The Android scanner validates type, version, origin, expiry, and code format before prompting the user to confirm the URL and populate the pairing form. Scanning issues no network calls, carries no `harnessToken` or device tokens, and does not modify HTTP, tool, or app grants. Final `/pair` exchange requires an explicit user tap, with expiry and single-use enforced authoritatively by the Bridge.
+
+### 3. Exchange Device Identity (Phone)
+- **Endpoint**: `POST /pair`
+- **Rate limit**: Up to 30 attempts per minute globally per Bridge instance.
+- **Request JSON**:
+  ```json
+  {
+    "code": "ONE_TIME_CODE",
+    "deviceId": "00000000-0000-0000-0000-000000000000",
+    "label": "My Pixel Phone"
+  }
+  ```
+- **Success Response**:
+  ```json
+  {
+    "protocol": 1,
+    "deviceId": "00000000-0000-0000-0000-000000000000",
+    "token": "256-bit-random-secret-token"
+  }
+  ```
+- **Credential Storage**:
+  - **Bridge**: Stores only the SHA-256 hash of `token` in `bridge-state.json` without writing plaintext tokens to disk.
+  - **Phone**: Encrypts `token` with Android Keystore (AES-GCM) in private storage with `allowBackup="false"`.
+
+---
+
+## 3. WebSocket Session Lifecycle
+
+Once paired, the phone connects to `/device`.
+
+### 1. Handshake
+The phone sends its Bearer token in the WebSocket upgrade header (do not pass it as a URL query parameter):
+```http
+Authorization: Bearer <phone-token>
+```
+
+After upgrade:
+1. **Phone sends `hello`** (must arrive within 10 seconds or the Bridge closes the socket):
+   ```json
+   {
+     "type": "hello",
+     "protocol": 1,
+     "deviceId": "00000000-0000-0000-0000-000000000000"
+   }
+   ```
+2. **Bridge validates and replies `ready`**:
+   ```json
+   {
+     "type": "ready",
+     "protocol": 1,
+     "deviceId": "00000000-0000-0000-0000-000000000000"
+   }
+   ```
+   Only after receiving `ready` does the mobile UI show **Connected**.
+
+### 2. Heartbeat & Reconnect
+- Periodic WebSocket Ping/Pong checks detect dead links and terminate stale sockets.
+- When the same device reconnects, the Bridge closes the previous socket and fails any in-flight requests on the old link.
+
+### 3. Unpairing & Revocation
+- **Online revocation**:
+  - Phone-initiated: `DELETE /device/revoke` (authenticated with phone Bearer token).
+  - Admin-initiated: `POST /admin/revoke` (authenticated with `harnessToken`).
+  - Bridge deletes the stored hash immediately and closes any active socket.
+- **Offline unpairing**:
+  - Unpairing offline on the phone destroys the local encrypted identity immediately and blocks all remote calls.
+  - The phone retains an encrypted pending-revocation record and calls `/device/revoke` once connectivity returns.
+  - An administrator can unilaterally revoke from the Bridge anytime via `node dist/cli.js revoke`.
+
+---
+
+## 4. Request Dispatch & Tool Contracts
+
+### 1. Request Envelope
+```json
+{
+  "type": "request",
+  "protocol": 1,
+  "deviceId": "00000000-0000-0000-0000-000000000000",
+  "id": "e2a1b3c4-d5e6-7890-abcd-ef0123456789",
+  "issuedAt": 1793140000000,
+  "expiresAt": 1793140030000,
+  "tool": "phone_tap",
+  "args": {
+    "packageName": "com.example.app",
+    "x": 360,
+    "y": 720
+  }
+}
+```
+
+- **Timestamps & timeout**: Unix timestamps in milliseconds. Default timeout is 30 seconds (max 60 seconds).
+- **Scheduling semantics**:
+  - **Serialized across requests**: At most 8 in-flight requests are queued on the phone. A `phone_batch` counts as one request and prevents interleaving. Write operations always serialize; only explicitly parallel read steps inside a single batch overlap.
+  - **Deduplication & re-checks**: The phone retains recent request IDs to reject replays, and re-validates permissions, pause state, and `expiresAt` immediately before execution.
+  - **UI snapshot lifetime**: `nodeId` values from `phone_ui` are bound to the active snapshot and become invalid on UI changes, actions, or reconnects.
+
+### 2. Tool Reference & Coordinate System
+
+The protocol currently exposes 21 tools (authoritative Zod schemas live in `bridge/src/protocol.ts`):
+
+- `phone_status`: Reports connection status, Android version, pause flags, per-tool grants (`tools`, with legacy `capabilities` preserved), app permissions, and Shizuku availability. `appVersion` and `appVersionCode` identify the mobile APK; `screen` reports screen-on, keyguard, device-locked, and initial-unlock state; `unlock` exposes standalone authorization, whether local credentials exist, retry-block state, and fixed `lastAttempt` fields (omitting credentials, nodes, and screen text).
+- `phone_device_info`: Returns model, Android version, security patch, battery level/charging state, display metrics, locale, and time zone.
+- `phone_apps`: Lists launchable apps and versions (`includeSystem: true` includes system launchers). Supports case-insensitive `query` substring filtering on label or package name, `offset` (0–100000), `limit` (1–200, default 50 when paging/searching or `compact: true`), and `compact`. Returns `count`, `total`, and `nextOffset`. Excludes local-only catalog additions from **App permissions**.
+- `phone_notifications`: Reads active notification titles and snippets (requires Notification Access and read authorization for the source app).
+- `phone_clipboard`: Takes `{}` and requires an unlocked device and tool grant. When non-root Shizuku is enabled and authorized, tries the constrained shell UID 2000 service first, otherwise native Android APIs. Returns `available: true`, `hasText`, `text` (first item's existing text, up to 10,000 UTF-16 units), `label` (up to 200 units), `truncated`, `path` (`android` or `shizuku`), and `capturedAt`. Non-text items yield `hasText: false, text: null` without dereferencing URIs/Intents. When both paths return null, reports `CLIPBOARD_UNAVAILABLE` (Android does not distinguish empty from background access denial).
+- `phone_set_clipboard`: Replaces clipboard text (requires tool and operation grant; Android may show a standard privacy toast).
+- `phone_media`: Lists shared media metadata by `kind` (`images`, `videos`, or `all`, sorted newest first up to `limit`); requires matching Android media permissions and returns metadata only.
+- `phone_media_read`: Takes `{uri, maxBytes?}`. Accepts only canonical `phone_media` URIs: `content://media/external/images/media/<id>` or `content://media/external/video/media/<id>` (`id` is a positive signed 64-bit integer with no leading zeros, query, fragment, or custom provider). Requires its own tool grant and matching Android media permission. `maxBytes` is `1`–`4194304` (default `1048576`); oversize items fail without returning truncated data. MIME must match `image/*` or `video/*`. Returns `{uri, mimeType, name, sizeBytes, base64, capturedAt}`; MCP maps PNG/JPEG/WebP/GIF to MCP `image` blocks and other media to embedded binary resources, omitting Base64 from text metadata. Treated as a read request (`pausedOperations` does not block it; `pausedAll`, revocation, or cancellation aborts it).
+- `phone_unlock`: Takes `{}`. Wakes and attempts local unlock. Requires both the `phone_unlock` tool toggle and standalone local unlock authorization, and obeys both pause tiers. **Enable all tools** leaves this authorization disabled, and PIN/password/pattern are omitted from protocol fields. Returns `unlocked: true`, `path` (`already_unlocked`, `system`, `local_credential`, or `shizuku`), and `screen` state. Falls back to Accessibility only if Shizuku is unavailable before credential entry starts; does not replay or retry automatically on failure.
+- `phone_lock`: Takes `{}` only and invokes Accessibility `GLOBAL_ACTION_LOCK_SCREEN` (default off; does not inherit legacy operation-group grants; obeys both pause tiers; requires operation authorization for foreground and all visible windows when unlocked). Returns `ACTION_UNAVAILABLE`, `ACTION_REJECTED`, or `ACCESSIBILITY_UNAVAILABLE` on failure, or `accepted: true, alreadyLocked, path` (`"accessibility"` or `"none"` when already locked without waking). Callers check `phone_status.screen` for actual lock state; do not replay on unknown outcome.
+- `phone_location`: Reads device location (`latitude`, `longitude`, accuracy, timestamp).
+- `phone_ui`: Traverses visible windows' accessibility hierarchy. Keeps visible descendants inside `!isVisibleToUser` parents, exposes `clickable` and `longClickable`, omits hidden leaves, respects node/visit caps, and validates app access on windows and controls.
+- `phone_screenshot`: Captures screen PNG (`base64` + physical/scaled dimension metadata).
+- `phone_open_app`: Launches an authorized app by package name.
+- `phone_tap`: Accepts `nodeId`, exact `target`, or physical `x,y` (mutually exclusive), with optional `durationMs` (`50`–`2000`, default `50`). Coordinate mode dispatches a timed gesture (ADB uses an in-place swipe); node mode invokes `ACTION_LONG_CLICK` when `durationMs >= 500` and `ACTION_CLICK` otherwise.
+- `phone_swipe`: Linear swipe between physical screen coordinates.
+- `phone_gesture`: Requires `packageName` and `path` (2–16 `[x,y]` physical pixel points that move), optional `secondPath` (distinct start point), `holdMs` (`0`–`2000`, default `0`), and `durationMs` (`100`–`3000`, default `400`). Requires its own tool grant and Accessibility; checks foreground, visible windows, and bounds before starting and continuing; on interruption after `holdMs`, lifts active pointers in place. Do not replay when outcome is unknown.
+- `phone_input`: Sets text on `nodeId`, `target`, or current focus without auto-submitting.
+- `phone_back`: Triggers system Back on the expected foreground app.
+- `phone_key`: Sends `HOME`, `BACK`, `ENTER`, or `TAB` with optional `packageName` foreground assertion. Checks operation authorization across all visible windows (always blocking lock screen and Phone Bridge UI) and requires Accessibility for window verification. Uses Shizuku when available, or Accessibility fallback (`GLOBAL_ACTION_HOME`/`BACK`, IME Enter, or forward focus traversal).
+- `phone_batch`: Combines 1–8 steps into one Bridge-to-phone request (details below).
+
+### 3. Compact Results & Control Targeting
+
+Omitting `compact` preserves full responses. Setting `compact: true` trims payload size:
+
+| Tool | Compact Response |
+| :--- | :--- |
+| `phone_status` | Connection state, pause flags, and `screen` (`connected: false` only when offline). Omit `compact` for grants and `bridge` metadata. |
+| `phone_apps` | Keeps `label`, `packageName`, and `enabled: false` (when disabled), omitting versions. |
+| `phone_notifications` | Keeps source package, timestamp, title, and snippet. |
+| `phone_media` | Omits bucket/collection fields; keeps `uri`, name, MIME, size, and added time. |
+| `phone_ui` | Shorter snapshot IDs; omits package names matching root, empty labels, duplicate descriptions, and default booleans (`enabled` omitted = true, others omitted = false). `nodeId` works directly in tap/input. |
+
+`phone_ui` `query` matches text, description, or full view ID (case-insensitive substring). `actionableOnly: true` filters to enabled clickable, long-clickable, editable, or scrollable controls. `maxNodes` caps returned matches while traversal visits up to 2,000 nodes (500 children per parent); sets `truncated: true` when incomplete. Any new read invalidates prior `nodeId`s.
+
+`phone_tap` and `phone_input` `target` is case-sensitive and must match control text, description, or full view ID exactly. Requires both `phone_ui` and operation grants as well as app read+operate permissions, matching only a unique, enabled, non-password control supporting that action in the expected foreground app without falling back to coordinates or focus.
+
+`query` and `target` allow 1–200 non-blank characters; `nodeId` allows 1–100; `text` in `phone_input` and `phone_set_clipboard` allows up to 10,000—all measured in **UTF-16 code units** (e.g., `"𠮷"` counts as 2) and validated on both Bridge and phone.
+
+`waitMs` (`0`–`5000`, default `0`) polls the active UI read-only until a `query` match or exact `target` appears (ordinary `query` returns an empty list on no match, whereas timed-out waits or missing `target` return `UI_NOT_FOUND`).
+
+### 4. Batch Calls (`phone_batch`)
+
+`phone_batch` runs 1–8 steps in a single MCP call and WebSocket request. Each step takes `tool` and optional `args` (defaults to `{}`). Top-level `packageName` sets a default for steps that accept `packageName`, overridable per step. Reads supporting `compact` default to `compact: true` inside batches unless `compact: false` is passed explicitly.
+
+Default `mode` is `sequence`:
+
+```json
+{
+  "packageName": "com.example.app",
+  "steps": [
+    {"tool": "phone_open_app"},
+    {"tool": "phone_input", "args": {"target": "com.example.app:id/search", "text": "example", "waitMs": 3000}},
+    {"tool": "phone_ui", "args": {"actionableOnly": true, "maxNodes": 30}}
+  ]
+}
+```
+
+- **Upfront & per-step validation**: Both Bridge and phone validate all step schemas before starting; the phone pre-checks tool and explicit package grants before step 1 and re-checks grants, pauses, connection, and remaining deadline at each step. No nested batches; `phone_lock` and `phone_unlock` cannot run inside batches. `nodeId` cannot be used after a UI read or operation step within the same batch (use `target` instead).
+- **`sequence` mode**: Stops on the first error without rolling back completed steps; supports per-step `delayMs` (`0`–`5000`). All steps share the single request deadline.
+- **`parallel` mode**: Distinct read tools only, no operation tools or `delayMs`. After preflight, one failing read does not discard other read results.
+- **Binary & byte budgets**: At most one binary read (`phone_screenshot` or `phone_media_read`) per batch. Cumulative serialized UTF-8 result budget is 10 MiB (`RESULT_TOO_LARGE` if exceeded). MCP emits binary content blocks once and strips Base64 from text metadata.
+- **Return format**: On success, `data.results` returns `{ok, data}` per step in input order. On runtime failure, top-level `ok` is `false` (MCP `isError: true`) with 1-based `error.step` and partial `error.results`; preflight/timeout/disconnect failures may omit `results`, and uncertain side effects set `outcomeUnknown: true` (do not auto-replay).
+
+### 5. Execution Paths & Status Reporting
+
+In full `phone_status`, `appMode` defines how `apps` entries are interpreted (`read` and `operate` are effective permissions per package):
+
+| `appMode` | `apps` contents | Unlisted apps |
+| :--- | :--- | :--- |
+| `allowlist` (or omitted on legacy APKs) | Explicitly configured allowlist entries | Denied by default |
+| `blocklist` | Restricted packages only | Reading and operations allowed |
+| `yolo` | `{}` (both saved lists inactive) | Reading and operations allowed |
+
+This mode governs windows, controls, notifications, and app launches uniformly; Phone Bridge's own UI and unverified windows stay blocked, and two-tier pauses, tool toggles, system permissions, and standalone unlock authorization still apply.
+
+Coordinate taps/long-presses, swipes, focusless inputs, Back, and keys prefer the constrained ADB-equivalent channel (non-root Shizuku shell UID 2000), falling back to Accessibility only if unavailable before action dispatch. Node actions, multiline inputs that cannot be safely shell-encoded, and started/uncertain actions do not switch channels or replay. `phone_status.permissions` reports live availability for `adbInput`, `notificationAccess`, `mediaImages`, and `mediaVideos`.
+
+Full `phone_status` includes `batch: { maxSteps, parallelReads }` and `bridge: { version, protocol, supportedTools }`. Offline queries still succeed with `connected: false` and `bridge`.
+
+`unlock.lastAttempt` is `null` or an object with six fixed fields: `stage` (`checking`, `waking`, `waiting_for_bouncer`, `waiting_for_keyguard`, `revealing`, `preflight`, `entering_credential`, `verifying`), `outcome` (`RUNNING`, `SUCCESS`, or error code), `systemDismiss` (`not_requested`, `wake_only`, `system`), `revealAttempted`, `credentialAttempted`, and `reason` (`none`, `unrecognized`, `container_unavailable`, `entry_unavailable`, `entry_not_protected`, `entry_not_editable`, `entry_not_empty`, `entry_empty_state_unknown`, `digit_control_unavailable`, `confirm_control_unavailable`, `auto_confirm_unverified`, `password_action_unavailable`, `pattern_bounds_invalid`, `back_control_missing`, `back_control_hidden`, `back_control_disabled`, `back_control_ambiguous`, or `back_control_not_actionable`). Stored in memory only and cleared when unlock authorization is disabled or unpaired.
+
+> **Coordinate Scaling Formula**:
+> All touch and gesture coordinates use the main display's physical pixels (0-indexed within screen and target window bounds). `phone_screenshot` may downscale images and returns `displayWidth`, `displayHeight`, `width`, `height`, plus `scaleX = width / displayWidth` and `scaleY = height / displayHeight`:
+> - `physicalX = round(imageX / scaleX)`
+> - `physicalY = round(imageY / scaleY)`
+
+---
+
+## 5. Responses, Cancellation & Error Codes
+
+### 1. Result Envelope
+**Success**:
+```json
+{
+  "type": "result",
+  "id": "e2a1b3c4-d5e6-7890-abcd-ef0123456789",
+  "deviceId": "00000000-0000-0000-0000-000000000000",
+  "result": {
+    "ok": true,
+    "data": {
+      "accepted": true
+    }
+  }
+}
+```
+> **Note**: `accepted: true` confirms the system accepted the gesture/action dispatch; agents should re-read UI (`phone_ui` or `phone_screenshot`) to verify app-level outcome.
+
+**Failure**:
+```json
+{
+  "type": "result",
+  "id": "e2a1b3c4-d5e6-7890-abcd-ef0123456789",
+  "deviceId": "00000000-0000-0000-0000-000000000000",
+  "result": {
+    "ok": false,
+    "error": {
+      "code": "APP_DENIED",
+      "message": "Access to app com.example.app is not authorized"
+    }
+  }
+}
+```
+
+### 2. Cancellation & Anti-Replay
+Bridge sends explicit cancel frames on timeout or client abort:
+```json
+{
+  "type": "cancel",
+  "id": "e2a1b3c4-d5e6-7890-abcd-ef0123456789"
+}
+```
+- Pausing, changing permissions, unpairing, or disconnecting drops queued pending requests on the phone immediately.
+- **Irreversible dispatches**: If an action was handed to Android before disconnect/timeout interrupted confirmation, `outcomeUnknown: true` is returned.
+- **No replay**: Neither the Bridge nor the phone re-sends or replays prior state-changing actions upon reconnection.
+
+### 3. Error Code Reference
+
+| Code | Meaning |
+| :--- | :--- |
+| `PHONE_OFFLINE` | Phone is not currently connected to the Bridge. |
+| `BRIDGE_UNAVAILABLE` | Internal Bridge failure or forwarding error. |
+| `TOOL_NOT_SUPPORTED_BY_BRIDGE` | Running Bridge does not register this tool (rebuild and restart `serve`; maps legacy HTTP 400 `Unknown tool`). |
+| `BRIDGE_AUTH_FAILED` | Bridge rejected Harness Bearer credentials (HTTP 401). |
+| `BRIDGE_ACCESS_DENIED` | Bridge rejected `Host`, `Origin`, or access policy (HTTP 403). |
+| `BRIDGE_ENDPOINT_NOT_FOUND` | Endpoint path not found (HTTP 404); verify URL and Bridge version. |
+| `BRIDGE_PROTOCOL_ERROR` | Malformed tool result from Bridge/phone; do not replay if `outcomeUnknown: true`. |
+| `INVALID_ARGUMENT` | Invalid argument type, range, or combination; rejected before dispatch. |
+| `ACTION_UNAVAILABLE` | Target node or focus does not support the requested action. |
+| `TIMEOUT` | Request exceeded its deadline waiting for response. |
+| `CANCELLED` | Canceled while queued or interrupted by user action/pause. |
+| `EXPIRED` | Request arrived after `expiresAt`. |
+| `REPLAY_REJECTED` | Duplicate request ID rejected. |
+| `BUSY` | In-flight queue on phone is full (limit 8). |
+| `PAUSED` | User enabled **Pause all access** on the phone. |
+| `OPERATIONS_PAUSED` | User enabled **Pause operations** (read tools may still run). |
+| `CAPABILITY_DENIED` | Requested tool toggle is disabled on the phone. |
+| `APP_DENIED` | Target app, visible window, or control owner lacks authorization, or targets Phone Bridge itself. |
+| `APP_CHANGED` | Expected foreground app changed at dispatch time. |
+| `RESULT_TOO_LARGE` | Batch serialized result exceeded 10 MiB budget. |
+| `UI_NOT_FOUND` | Exact `target` missing or `waitMs` timed out without a match. |
+| `AMBIGUOUS_TARGET` | Multiple controls matched `target`; inspect `phone_ui` and use `nodeId`. |
+| `UI_TRUNCATED` | Traversal cap prevented uniqueness verification; inspect `phone_ui` and use `nodeId`. |
+| `STALE_NODE` | `nodeId` is no longer valid because the UI snapshot changed. |
+| `PERMISSION_REQUIRED` | Missing required Android runtime permission (e.g., location). |
+| `BACKGROUND_LOCATION_REQUIRED` | Missing "Allow all the time" background location grant. |
+| `CLIPBOARD_UNAVAILABLE` | Clipboard empty or OS denied background read; enable authorized Shizuku for background reads. |
+| `MEDIA_PERMISSION_REQUIRED` | Missing or revoked Android image/video media permission. |
+| `MEDIA_NOT_FOUND` | Media URI does not exist or was deleted. |
+| `MEDIA_TYPE_UNSUPPORTED` | Invalid MIME type or collection mismatch (`images` vs `video`). |
+| `MEDIA_TOO_LARGE` | Declared or streamed size exceeds `maxBytes`; no partial data returned. |
+| `MEDIA_UNAVAILABLE` | Media provider or stream temporarily unreadable. |
+| `ACCESSIBILITY_UNAVAILABLE` | Phone Bridge Accessibility Service disabled or killed by OS. |
+| `DEVICE_LOCKED` | Device is locked; regular UI tools are blocked. |
+| `USER_UNLOCK_REQUIRED` | Requires manual unlock (first unlock after reboot, biometric prompt, unconfigured local credential, or non-empty input). |
+| `LOCAL_CREDENTIAL_UNAVAILABLE` | Local credential could not be decrypted or is malformed; reconfigure on phone. |
+| `UNLOCK_UNSUPPORTED` | System lock screen, nodes, or window state not safely recognized; unlock manually. |
+| `UNLOCK_UI_UNAVAILABLE` | Screen woke and reveal ran, but no recognized unlock keyboard appeared; no credential entered. |
+| `UNLOCK_INTERRUPTED` | System rejected input or lock screen changed mid-entry; stopped immediately. |
+| `UNLOCK_FAILED` | Single local unlock attempt was not confirmed; automatic retries blocked. |
+| `UNLOCK_RETRY_BLOCKED` | Prior attempt unconfirmed; verify and re-allow manually on the phone. |
+| `UI_UNAVAILABLE` | Accessibility service returned no readable window hierarchy. |
+| `WINDOW_UNAVAILABLE` | Secure window, password keyboard, or unverified overlay detected. |
+| `SCREENSHOT_UNAVAILABLE` | System rejected screenshot capture (e.g., `FLAG_SECURE` surface). |
+| `LOCATION_UNAVAILABLE` | Location provider unavailable or timed out. |
+
+---
+
+## 6. Harness / Agent Endpoints
+
+1. **`POST /mcp`**: Official MCP SDK Streamable HTTP endpoint (`Authorization: Bearer <harnessToken>`; stateless, GET/DELETE return `405 Method Not Allowed`).
+2. **`phone-bridge mcp --config <file>`**: Local `stdio` adapter forwarding over loopback HTTP to a running `serve` process.
+3. **`POST /api/call`**: Direct debug invocation endpoint (`{"tool":"phone_status","args":{}}` with Harness Bearer auth).
+4. **`GET /admin/status`**: Returns live online flag, paired device metadata (no secret), and `bridge: {version, protocol, supportedTools}`.
+5. **`GET /health`**: Unauthenticated liveness probe returning `{ok, protocol, version}`.
+
+> **Origin Guard**: Bridge validates both `Host` and `Origin` headers on HTTP requests and WebSocket upgrades, rejecting unexpected hosts or cross-origin requests.

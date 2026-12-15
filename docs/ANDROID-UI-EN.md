@@ -1,0 +1,74 @@
+[中文](ANDROID-UI.md) | **English**
+
+# Android UI and Components
+
+The Android client uses native Kotlin Views and supports Android 11+. Its main navigation is divided into **Connection**, **Access**, and **Settings**, with **App permissions** as a dedicated screen.
+
+- **Connection**: Enter the Bridge root URL and one-time pairing code (or launch QR scanning), inspect live connection status, reconnect, or unpair. Plain HTTP requires explicitly enabling the local development toggle.
+- **Access**: Manage two-tier pauses, per-app read/operate scope, and per-tool switches. The main screen lists device info, app list, notifications, clipboard, media, location, UI reading, screenshots, and interaction tools. Enabling a tool does not grant system permissions, and being connected does not guarantee a remote call will be allowed.
+- **Settings**: Configure tool call status notifications and optional Live Updates chips, open system settings for connection and tool-call notification categories, inspect automatic update checks or trigger a manual recheck, and view Android's actual grants, background restrictions, notification/media access, and ADB-equivalent input availability. Manufacturer auto-start permissions have no unified query API and always prompt for manual confirmation.
+- **App permissions** supports search, multi-select across filters, batch updates, and manually adding package names. The catalog merges launchable apps, input methods, packages saved in both lists, and packages recently blocked by the accessibility service. When non-root Shizuku is enabled and authorized, the list labels newly discovered apps without auto-authorizing them.
+  - **Allowlist** is the default mode. **Enable all listed apps** covers the entire catalog and all tools, including filtered-out apps. Unlisted and future newly installed apps remain denied by default.
+  - When switching to **Blocklist**, selected apps can be restricted in the same confirmation step. Restricted apps sort to the top; allowing both reading and operations removes an app from the blocklist. All other apps are allowed by default.
+  - **YOLO (allow all)** permits reading and operations for all apps. Both lists stay saved independently and YOLO displays only the effective outcome. Switching modes preserves tool switches, system grants, standalone unlock authorization, and pause states.
+- **Local unlock settings**: Accessed from **Access** to separately authorize waking and unlocking. PIN/password inputs are masked and pattern setup uses sequential 3x3 grid selection. Credentials are encrypted locally on the phone only, excluded from view state, prefill, and autofill, and cleared when leaving the screen. Saving credentials preserves the current unlock authorization toggle, while **Enable all listed apps** leaves unlock authorization unchanged. After an unconfirmed input attempt, the user must verify and re-allow attempts on this screen.
+
+## Localization Resources
+
+The app follows the system language and also supports per-app language selection on Android 13+. Simplified Chinese and English are currently included. Default copy lives in `res/values/strings.xml`, and English copy lives in `res/values-en/strings.xml`. To add a language, create the matching `values-<locale>` directory with the same resource keys and format placeholders, register it in `res/xml/locales_config.xml`, and use `<plurals>` for count-sensitive strings.
+
+## Component Interfaces
+
+Implemented under `android/app/src/main/java/io/github/hsd221/phonebridge/ui/`, decoupled from Activity business state and the Bridge service:
+
+| Component | Interface & Responsibility |
+| --- | --- |
+| `BridgeUi` | Supplies theme colors, typography, section cards, layout helpers, buttons, dialogs, and system bar insets |
+| `Field` | `EditText` with persistent label and inline validation error; expose input via `input` and update validation via `error(String?)` |
+| `ToggleRow` | Title, detail, and native `Switch`; `bind(Boolean)` syncs UI state without firing business callbacks |
+| `ActionRow` | Title, live detail, full touch target, and disclosure arrow; `bindDetail(String, Int?)` syncs visible detail and accessibility description |
+| `WidthBoundFrame` | Caps content width cleanly across phones, landscape, multi-window, and large screens while respecting display cutouts |
+| `BridgeIconDrawable` | Vector icons drawn on a shared 24-unit grid with theme tinting |
+
+```kotlin
+val ui = BridgeUi(activity)
+val content = ui.column()
+val section = ui.section(content, "App scope")
+val toggle = ui.toggle("Allow reading", "Access authorized apps only.") { enabled ->
+    // Persist first; on failure display an error and re-bind the saved value.
+    saveReadPermission(enabled)
+}
+section.addView(toggle)
+toggle.bind(savedReadPermission)
+ui.attach(activity, ui.scroll(content))
+```
+
+`BridgeUi.attach` configures `FLAG_SECURE`, system bar theming, and system/IME insets; views must be attached before configuring `InsetsController`. Components do not store credentials, request system permissions, or trigger navigation. Stable view IDs are supplied by callers for testing and extensibility.
+
+## App Updates
+
+Checks for updates automatically on app launch or when returning from the background, preserving in-flight checks across screen rotation or in-app navigation. **Settings** shows the installed version, check status, and result, and provides **Check for updates** for manual retries. The feed reads the latest 100 releases from this repository's GitHub Releases and selects the highest semantic version that includes a main app APK, including prereleases while ignoring drafts and un-downloadable entries. Prerelease numbers compare numerically (e.g., `pre.10` > `pre.9`), and a stable release ranks above prereleases of the same version.
+
+When an automatic check finds a newer version, a foreground prompt on the main screen shows the version and release notes with **Download** (opening the APK link in a browser) and **Later** actions. If the check completes while in the background or a sub-activity like **App permissions**, the prompt waits until the main screen returns to the foreground. No dialog pops up when already up to date or when a check fails; results stay visible in **Settings**, which also holds the manual download button. Download URLs are restricted to this repository's matching release assets; installation is handled by the user and Android. Update checks do not depend on Bridge pairing and carry no device identity or token. In-flight state, results, and pending prompts survive rotation; failures can be retried or bypassed via **View releases**.
+
+## Tool Call Status Notifications
+
+Display options are configured under **Settings → Tool call status**. Consecutive calls share a single notification that remains visible for 5 seconds after the last call ends. Expanding the notification shows summaries, tool names, and outcomes for the last 3 calls. Pausing, changing authorizations, or disconnecting clears the prompt immediately.
+
+After an action, the notification displays the target app and screen region when available—for example, `Tap · Bottom right · Calculator`. Controls are labeled by their center region, while swipes and compound gestures show the start and end regions of the first path. Batches display the individual tools actually executed. Immediate follow-up reads (`phone_ui`, `phone_screenshot`, or `phone_status`) are listed inside the expanded shade while keeping the preceding action as the primary title. The notification omits typed text, screen text, exact coordinates, location results, and request IDs, and the app persists no call history.
+
+- **Live Updates status chip**: Off by default; uses standard Android Live Updates. Available to toggle only on Android 16+ when app notifications and the tool-call channel are enabled and the system permits Live Updates; otherwise the switch is disabled with an explanatory note. Whether and how the chip renders is controlled by the OS, while the same call notification remains in the shade.
+- **Hide idle connection notification**: Opens system channel settings to disable only the **Phone Bridge connection** category while keeping app notifications and **Tool call status** enabled. The background connection stays active and call status continues to appear during calls; Android's active-apps task manager may still list the app.
+- **Regular notifications** appear with the same 5-second retention whenever the chip toggle is off or unsupported; the channel can be managed independently via **Tool call notification settings**.
+
+## Presentation and Interaction Conventions
+
+- The app directory uses a single native `ListView`: selection actions, **Enable all listed apps**, and scope notes sit in a scrollable header; normal font scales pin the **Batch settings** bar to the bottom, while enlarged fonts scroll it inline. All controls remain reachable when the soft keyboard is open. `ListView.adapter.count` includes header views, so app counts subtract `headerViewsCount`.
+- Colors come from `res/values/colors.xml` and `res/values-night/colors.xml`. System sans-serif typography scales in `sp`; descriptions wrap and pages scroll cleanly.
+- Radii and spacing live in `BridgeUi`. Floating navigation uses a high-opacity light/dark surface with a hairline stroke, switching to a solid surface under high-contrast text settings to preserve legibility.
+- Buttons respond immediately on touch-down with native ripple/highlight and a `0.97x` scale, restoring on release or cancel (`100 ms` press, `160 ms` release, fast-out easing, retargeting seamlessly from the current value).
+- Rapid tab switches and keyboard navigation respond immediately. Scaling is disabled when Android's "Remove animations" setting is active while retaining color feedback; scrolling, fling physics, and switches use native Android widgets.
+- Toggles preserve native checkable semantics, icons pair with text labels, and state does not rely on color alone. Controls re-bind persisted values after save attempts to avoid false success states.
+- One-time codes stay out of Activity saved instance state and autofill; app windows retain `FLAG_SECURE`.
+
+Emulator validation scope and limitations are documented in [TESTING-EN.md](TESTING-EN.md).

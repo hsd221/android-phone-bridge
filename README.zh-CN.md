@@ -1,0 +1,224 @@
+<div align="center">
+
+<img src="docs/assets/logo.svg" width="84" alt="Android Phone Bridge Logo" />
+
+# Android Phone Bridge
+
+**无需 Root，通过 MCP（Model Context Protocol）将 Android 11+ 手机能力安全暴露给 AI Agent**
+
+**简体中文** | [English](README.md)
+
+[![Release](https://img.shields.io/github/v/release/hsd221/android-phone-bridge?include_prereleases&style=flat-square&label=Release)](https://github.com/hsd221/android-phone-bridge/releases)
+[![CI](https://img.shields.io/github/actions/workflow/status/hsd221/android-phone-bridge/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/hsd221/android-phone-bridge/actions)
+[![Android](https://img.shields.io/badge/Android-11%2B%20(API%2030%2B)-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/hsd221/android-phone-bridge/releases)
+[![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](package.json)
+[![License](https://img.shields.io/github/license/hsd221/android-phone-bridge?style=flat-square)](LICENSE)
+
+[效果演示](#效果演示) · [配对与界面](#配对与界面) · [架构与原理](#架构与原理) · [工具能力](#mcp-工具能力) · [快速开始](#快速开始) · [文档导航](#文档导航)
+
+</div>
+
+---
+
+## 效果演示
+
+> [!TIP]
+> 手机作为客户端**主动出站**连接 Bridge，无需内网穿透；所有读取与操作默认全拒绝，支持分应用授权与通知栏随时暂停。
+
+<div align="center">
+  <!-- 若需替换为更高清的 MP4 视频，在 GitHub 网页编辑框直接拖入 .mp4 即可自动生成播放器 -->
+  <img src="docs/assets/demo-workflow.gif" alt="AI Agent 通过 MCP 操作 Android 手机演示" width="780" />
+  <p><sub>▲ 实机录屏：AI Agent 经 Streamable HTTP 调用 MCP 工具打开演示应用、读取控件、输入文字、点击确认、滑动并截屏</sub></p>
+</div>
+
+---
+
+## 配对与界面
+
+<table>
+  <tr>
+    <td width="52%" align="center">
+      <img src="docs/assets/pair-terminal-qr.png" alt="终端生成配对二维码" width="100%" />
+    </td>
+    <td width="48%" valign="middle">
+      <h3>终端扫码，一分钟完成绑定</h3>
+      <ol>
+        <li><b>生成配对码</b>：在电脑或服务器运行 <code>pair</code>，输出 5 分钟单次有效的 64-bit 熵配对码与终端二维码。</li>
+        <li><b>手机扫码确认</b>：打开 App 的 <b>连接 → 扫码配对</b>，核对 Bridge 地址后一键填入并连接（亦支持手动输入）。</li>
+        <li><b>硬件级凭证隔离</b>：手机端通过 Android Keystore（AES-GCM）加密存储长期令牌，Bridge 端仅保存 SHA-256 散列。</li>
+      </ol>
+    </td>
+  </tr>
+</table>
+
+<p align="center"><b>原生 Kotlin 界面（自动跟随系统浅色 / 深色模式）</b></p>
+
+<table align="center">
+  <tr>
+    <td align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ui-connection-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/assets/ui-connection-light.png" />
+        <img src="docs/assets/ui-connection-light.png" width="175" alt="连接页" />
+      </picture>
+      <br /><sub><b>连接</b><br/>扫码配对与状态</sub>
+    </td>
+    <td align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ui-access-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/assets/ui-access-light.png" />
+        <img src="docs/assets/ui-access-light.png" width="175" alt="访问控制页" />
+      </picture>
+      <br /><sub><b>访问</b><br/>两级暂停与工具开关</sub>
+    </td>
+    <td align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ui-apps-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/assets/ui-apps-light.png" />
+        <img src="docs/assets/ui-apps-light.png" width="175" alt="应用权限页" />
+      </picture>
+      <br /><sub><b>应用权限</b><br/>白名单 / 黑名单 / YOLO</sub>
+    </td>
+    <td align="center">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ui-settings-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/assets/ui-settings-light.png" />
+        <img src="docs/assets/ui-settings-light.png" width="175" alt="设置页" />
+      </picture>
+      <br /><sub><b>设置</b><br/>系统授权与实时胶囊</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## 架构与原理
+
+```mermaid
+flowchart LR
+    Agent["AI Agent / Harness"] -- "MCP (Streamable HTTP / stdio)" --> Bridge["Bridge 服务 (Node.js 22+)"]
+    Phone["Android 手机端 (Kotlin / API 30+)"] -- "WSS 主动出站长连接" --> Bridge
+    Phone --> Gate["权限门禁与安全边界"]
+    Gate --> A11y["无障碍服务 / 系统 API"]
+    Gate -. "可选非 Root 增强" .-> Shizuku["Shizuku (shell UID 2000)"]
+```
+
+- **手机只作“眼睛与双手”**：推理与决策留在外部 Agent Harness；移动端按授权执行，支持人与 AI 协同操作。
+- **未 Root 为主，可选 Shizuku 增强**：基础感知与触控依托 Android 无障碍与系统权限；授权非 Root **Shizuku（shell UID 2000）** 后可增强应用启动、本地解锁、坐标/按键输入及后台剪贴板读取，且不开放通用 Shell。
+- **敏感窗口与防重放保护**：自动拦截桥自身界面、锁屏、密码键盘及未授权窗口；Bridge 不落盘屏幕、截图、定位或输入文本；断线后绝不自动重放副作用操作。
+
+---
+
+## MCP 工具能力
+
+共暴露 **21 项 MCP 工具**，覆盖上下文感知、屏幕交互、本地锁屏/解锁与批量编排：
+
+- **状态与感知（10）**：`phone_status` · `phone_device_info` · `phone_apps` · `phone_ui` · `phone_screenshot` · `phone_notifications` · `phone_clipboard` · `phone_media` · `phone_media_read` · `phone_location`
+- **交互与控制（10）**：`phone_open_app` · `phone_tap` · `phone_swipe` · `phone_gesture` · `phone_input` · `phone_back` · `phone_key` · `phone_set_clipboard` · `phone_lock` · `phone_unlock`
+- **批量编排（1）**：`phone_batch`（单次请求 1–8 步顺序执行或并行只读）
+
+<details>
+<summary>展开查看 21 项工具详情与实用特性</summary>
+
+| 类别 | 工具名 | 核心能力 |
+| :--- | :--- | :--- |
+| **状态与感知** | `phone_status` | 连接状态、暂停标志、屏幕/解锁状态、逐项授权与 Bridge 版本（离线可查服务端） |
+| | `phone_device_info` | 机型、Android 版本、安全补丁、电量、屏幕物理参数、语言与时区 |
+| | `phone_apps` | 按名称或包名搜索已安装的可启动应用，支持分页与精简返回 |
+| | `phone_ui` | 读取可见窗口无障碍节点树，支持关键词搜索、`actionableOnly` 与 `waitMs` |
+| | `phone_screenshot` | 返回屏幕 PNG 截图及 `scaleX` / `scaleY` 缩放比例 |
+| | `phone_notifications` | 读取已授权应用的活动通知标题与正文摘要 |
+| | `phone_clipboard` | 解锁状态下读取剪贴板文本（配合非 Root Shizuku 支持后台读取） |
+| | `phone_media` | 按图片 / 视频 / 全部列出共享媒体元数据 |
+| | `phone_media_read` | 按 `phone_media` 返回的规范 URI 有界读取媒体内容（默认 1 MiB，上限 4 MiB） |
+| | `phone_location` | 获取设备当前经纬度与精度（需“始终允许”后台定位） |
+| **交互与控制** | `phone_open_app` | 启动已授权包名的应用 |
+| | `phone_tap` | 通过 `nodeId`、唯一精确 `target` 或物理坐标点击 / 长按（50–2000 ms） |
+| | `phone_swipe` | 物理坐标两点滑动 |
+| | `phone_gesture` | 独立授权的连续手势：原地长按拖动（`holdMs`）、多段折线、双指缩放 |
+| | `phone_input` | 向焦点、`nodeId` 或 `target` 控件输入文本（不自动提交） |
+| | `phone_back` | 触发系统返回 |
+| | `phone_key` | 独立授权发送 `HOME` / `BACK` / `ENTER` / `TAB` |
+| | `phone_set_clipboard` | 替换设备文本剪贴板 |
+| | `phone_lock` | 独立授权通过无障碍主动锁屏 |
+| | `phone_unlock` | 独立授权且无参数（`{}`）唤醒并使用手机本地加密凭据解锁 |
+| **批量编排** | `phone_batch` | 1–8 步顺序执行（首错停止，支持 `delayMs`）或并行只读；不含嵌套与锁屏/解锁 |
+
+- **精简模式（`compact: true`）**：`phone_status`、`phone_apps`、`phone_notifications`、`phone_media`、`phone_ui` 均支持压缩返回体。
+- **精确等待**：`phone_tap` 与 `phone_input` 可通过 `target` + `waitMs` 等待目标控件出现后单步命中。
+- **调用提示**：通知栏支持展开查看近期摘要与目标区域，Android 16+ 可按需开启标准 Live Updates 实时胶囊。
+
+</details>
+
+---
+
+## 快速开始
+
+### 1. 启动 Bridge 并生成配对码（Docker Compose）
+
+```sh
+cp .env.example .env    # 将 BRIDGE_PUBLIC_URL 设为手机可访问的 HTTPS 地址
+docker compose up -d --build
+docker compose exec bridge node /app/dist/cli.js pair
+```
+
+<details>
+<summary>其他部署方式：GHCR 镜像 / 单文件程序 / Node.js 22+ 源码</summary>
+
+- **GHCR 多架构镜像**：在 `.env` 中设置 `PHONE_BRIDGE_IMAGE=ghcr.io/hsd221/android-phone-bridge:<版本>` 后运行 `docker compose pull && docker compose up -d --no-build`。
+- **单文件程序**（从 [Releases](https://github.com/hsd221/android-phone-bridge/releases) 下载对应平台产物）或 **源码运行**（`npm ci && npm run build`）：
+  ```sh
+  node dist/cli.js init --config bridge.config.json --public-url https://phone-bridge.example.com
+  node dist/cli.js serve --config bridge.config.json
+  # 在另一终端生成二维码与一次性配对码
+  node dist/cli.js pair --config bridge.config.json
+  ```
+- HTTPS 反向代理（Caddy / 原生 TLS）与局域网 HTTP 调试模式详见 [部署指南](docs/DEPLOYMENT.md)。
+
+</details>
+
+### 2. 安装 APK 并配对授权
+
+1. 从 [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) 下载对应版本的 `phone-bridge-<版本>.apk`（核对 `SHA256SUMS`，要求 Android 11+）。
+2. 打开手机端 **“连接”** 页扫码或输入配对码完成绑定（切勿填入 `harnessToken`）。
+3. 在 **“设置”** 与 **“访问”** 页按需开启无障碍服务、后台保活、工具开关及目标应用权限。
+
+### 3. 接入 MCP 客户端
+
+```json
+{
+  "mcpServers": {
+    "phone": {
+      "url": "https://phone-bridge.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer <harnessToken>"
+      }
+    }
+  }
+}
+```
+
+> 仅支持本地 `stdio` 的客户端可使用 `node /path/to/dist/cli.js mcp --config ...` 或 `docker compose exec -T bridge node /app/dist/cli.js mcp`，详见 [部署指南](docs/DEPLOYMENT.md)。
+
+---
+
+## 文档导航
+
+> [!IMPORTANT]
+> 仓库 CI 已验证 Ubuntu / Windows Bridge 测试、Docker 冒烟与 AOSP 模拟器（API 35 / 36 / 36.1）；不同厂商定制 ROM 的后台策略与锁屏兼容性建议按 [TESTING.md](docs/TESTING.md) 进行实机验收。
+
+| 文档 | 内容摘要 |
+| :--- | :--- |
+| [部署与使用指南 (DEPLOYMENT.md)](docs/DEPLOYMENT.md) | Docker / 单文件 / 源码部署、扫码配对、Caddy 反代、systemd 与凭证撤销 |
+| [通信协议规范 (PROTOCOL.md)](docs/PROTOCOL.md) | WebSocket 握手、21 项工具参数与坐标换算、批量调用与错误码表 |
+| [技术实现与架构设计 (IMPLEMENTATION.md)](docs/IMPLEMENTATION.md) | 模块职责、出站中继、双重凭证隔离、无障碍多窗口校验、Shizuku 与本地解锁 |
+| [Android 界面与组件 (ANDROID-UI.md)](docs/ANDROID-UI.md) | 三页分工、黑白名单 / YOLO 权限模式、调用状态提示、语言资源与自动更新 |
+| [测试与设备验收记录 (TESTING.md)](docs/TESTING.md) | 自动化检查命令、AOSP 模拟器闭环、CI 矩阵与实体真机 10 步验收 |
+
+---
+
+<div align="center">
+
+基于 [Apache License 2.0](LICENSE) 开源 · 若这个项目对你有帮助，欢迎 Star 支持
+
+</div>
