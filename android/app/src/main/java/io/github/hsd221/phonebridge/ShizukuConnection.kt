@@ -22,7 +22,7 @@ internal class ShizukuConnection(
     context: Context,
     private val bind: (Shizuku.UserServiceArgs, ServiceConnection) -> Unit = Shizuku::bindUserService,
     private val unbind: (Shizuku.UserServiceArgs, ServiceConnection, Boolean) -> Unit = Shizuku::unbindUserService,
-    private val idleMs: Long = 30_000,
+    private val idleMs: Long = 15_000,
 ) {
     private val prefs = BridgePrefs(context)
     private val support = ShizukuSupport(context)
