@@ -2,20 +2,18 @@ package io.github.hsd221.phonebridge
 
 import android.annotation.SuppressLint
 import android.content.ClipData
-import android.content.Context
 import android.os.Binder
 import android.os.IBinder
-import android.os.Process
 
 /** Only the paired app process may request bounded text from its own user's clipboard. */
 @SuppressLint("PrivateApi") // Non-SDK Binder access stays inside the shell-UID Shizuku UserService.
-class ShizukuClipboardService(context: Context) : IClipboardReader.Stub() {
-    private val ownerUid = context.applicationInfo.uid
-    override fun uid() = Process.myUid()
-    override fun destroy() { kotlin.system.exitProcess(0) }
+internal class ShizukuClipboardService(private val access: ShellAccess) : IClipboardReader.Stub() {
+    override fun uid() = access.requireOwner()
+    override fun destroy() = access.destroy()
 
     @Synchronized override fun readText(userId: Int): String? {
-        if (uid() != 2000 || Binder.getCallingUid() != ownerUid || userId != ownerUid / 100000) return null
+        access.requireOwner()
+        if (userId != access.userId) return null
         val identity = Binder.clearCallingIdentity()
         return try {
             val binder = Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java)

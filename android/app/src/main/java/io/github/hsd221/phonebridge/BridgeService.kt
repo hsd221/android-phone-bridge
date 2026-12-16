@@ -138,7 +138,11 @@ class BridgeService : Service() {
             linkStatusResource = R.string.connecting; updateNotification()
             try { runSession(identity); attempt = if (connected) 0 else attempt + 1 }
             catch (_: Exception) { attempt++ }
-            finally { connected = false; epoch.incrementAndGet(); cancelRequests(getString(R.string.connection_interrupted)); PhoneAccessibilityService.instance?.invalidate() }
+            finally {
+                connected = false; epoch.incrementAndGet(); cancelRequests(getString(R.string.connection_interrupted))
+                (application as BridgeApplication).shizukuConnection.close()
+                PhoneAccessibilityService.instance?.invalidate()
+            }
             if (prefs.identity == null) continue
             linkStatusResource = R.string.reconnecting; updateNotification()
             delay(min(30000L, 1000L shl attempt.coerceIn(0, 5)) + Random.nextLong(500))
@@ -283,6 +287,7 @@ class BridgeService : Service() {
     private fun updateNotification() { getSystemService(NotificationManager::class.java).notify(1, notification()) }
     override fun onDestroy() {
         connected = false; linkStatusResource = R.string.service_stopped
+        (application as BridgeApplication).shizukuConnection.close()
         callNotifications.clear()
         prefs.preferences.unregisterOnSharedPreferenceChangeListener(changes)
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(networkCallback)

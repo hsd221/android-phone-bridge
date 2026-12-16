@@ -3,6 +3,8 @@ package io.github.hsd221.phonebridge
 import android.app.KeyguardManager
 import android.app.UiAutomation
 import android.content.ComponentName
+import android.content.ServiceConnection
+import android.os.Binder
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -12,8 +14,10 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -28,6 +32,7 @@ import org.junit.runner.RunWith
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuRemoteProcess
 import java.security.SecureRandom
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.UUID
 
@@ -80,23 +85,95 @@ class ShizukuUnlockTest {
         eventually("Test harness did not grant the Shizuku runtime permission") { support.status().optBoolean("available") }
         assertTrue("Shizuku is not authorized as shell UID 2000", support.status().optBoolean("available"))
     }
+    // 手动交错回调和取消，保证旧连接的通知确实在新绑定建立后才到达。
+    private suspend fun verifyBindingCallbacks() = withContext(Dispatchers.Main) {
+        val attempts = mutableListOf<ServiceConnection>()
+        val removed = mutableListOf<Pair<ServiceConnection, Boolean>>()
+        val connection = ShizukuConnection(context,
+            bind = { _, callback -> attempts.add(callback) },
+            unbind = { _, callback, remove -> removed.add(callback to remove) },
+            idleMs = 200)
+        fun request() = async(start = CoroutineStart.UNDISPATCHED) {
+            connection.call(5000, {}, { it.asBinder() }) { it }
+        }
+        val abandoned = request()
+        abandoned.cancelAndJoin()
+        val old = attempts.single()
+        assertEquals(listOf(old to true, old to false), removed)
+
+        val first = request()
+        val cancelled = request()
+        val second = request()
+        assertEquals("Concurrent requests must share a single bind", 2, attempts.size)
+        cancelled.cancelAndJoin()
+        old.onServiceConnected(null, Binder())
+        old.onServiceDisconnected(null)
+        assertTrue(first.isActive && second.isActive)
+        assertEquals(2, removed.size)
+        val live = Binder()
+        attempts.last().onServiceConnected(null, live)
+        assertSame(live, first.await())
+        assertSame(live, second.await())
+
+        val started = CompletableDeferred<Unit>()
+        val finish = CountDownLatch(1)
+        val held = async {
+            connection.call(5000, {}, { it.asBinder() }) {
+                started.complete(Unit)
+                check(finish.await(5, TimeUnit.SECONDS))
+                it
+            }
+        }
+        try {
+            started.await()
+            assertSame(live, request().await())
+            delay(350)
+            assertEquals("Idle timer fired during another request", 2, removed.size)
+        } finally { finish.countDown() }
+        assertSame(live, held.await())
+        eventually("Last release did not start idle cleanup") { removed.size == 4 }
+        assertEquals(listOf(attempts.last() to true, attempts.last() to false), removed.takeLast(2))
+        assertEquals(2, attempts.size)
+
+        val interrupted = async(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                connection.call(5000, {}, { it.asBinder() }, operation = true) { error("Stale dispatch") }
+            } catch (failure: ToolFailure) { failure }
+        }
+        connection.close()
+        attempts.last().onServiceConnected(null, Binder())
+        assertEquals("CANCELLED", interrupted.await().code)
+    }
+
     private suspend fun verifyUserServiceCleanup(serverPid: String) {
         val support = ShizukuSupport(context)
         val fixture = ComponentName(instrumentation.context, DesignControlsFixture::class.java)
-        fun helpers() = shell("ps -A -o NAME").lineSequence().map { it.trim() }
-            .filter { it.startsWith("${context.packageName}:") }.toList()
+        fun helpers() = shell("ps -A -o PID,NAME").lineSequence().map { it.trim() }
+            .filter { it.substringAfterLast(' ').startsWith("${context.packageName}:") }.toList()
+        assertTrue("Status checks started a helper", helpers().isEmpty())
+        verifyBindingCallbacks()
         withContext(Dispatchers.Main) {
-            repeat(2) { assertEquals("shizuku", support.launch(fixture) {}.getString("path")) }
-            // 发起绑定后，在主线程收到连接回调前取消，随后立即重试绑定。
-            val pending = launch(start = CoroutineStart.UNDISPATCHED) {
+            fun pendingInput() = launch(start = CoroutineStart.UNDISPATCHED) {
                 support.input({ error("Cancelled input was dispatched") }) {}
             }
+            // 取消唯一等待者后立即重绑，不等待上一次启动或死亡通知。
+            val abandoned = pendingInput()
+            assertTrue(abandoned.isActive)
+            abandoned.cancelAndJoin()
+            // 权限页和工具先后加入同一次冷绑定，取消最初的请求不能中断其余两个。
+            val pending = pendingInput()
+            val catalog = async(start = CoroutineStart.UNDISPATCHED) { ShizukuSupport(context.applicationContext).installedApps(prefs) }
+            val launch = async(start = CoroutineStart.UNDISPATCHED) { support.launch(fixture) {} }
             assertTrue("Expected a pending Shizuku binding", pending.isActive)
             pending.cancelAndJoin()
-            // 连续绑定同一服务，不等上一个进程死亡后再发下一次调用。
-            repeat(8) { index ->
+            assertNotNull(catalog.await())
+            assertEquals("shizuku", launch.await().getString("path"))
+            val helper = helpers().single()
+            assertTrue(helper.endsWith(" ${context.packageName}:bridge"))
+            repeat(2) { assertEquals("shizuku", support.launch(fixture) {}.getString("path")) }
+            repeat(8) {
                 val result = support.input({ remote ->
-                    if (index == 0) assertTrue("${context.packageName}:adb-input" in helpers())
+                    assertEquals(helper, helpers().single())
                     remote.key("TAB")
                 }) {}
                 assertEquals("adb", result?.getString("path"))
@@ -110,6 +187,25 @@ class ShizukuUnlockTest {
                     fail("Clipboard request was not cancelled")
                 } catch (error: CancellationException) { assertSame(cancelled, error) }
             }
+            assertEquals(helper, helpers().single())
+
+            var dispatched = 0
+            val failure = try {
+                support.input({ remote ->
+                    dispatched++
+                    assertEquals(0, remote.key("TAB"))
+                    remote.destroy()
+                    remote.uid()
+                }) {}
+                null
+            } catch (error: ToolFailure) { error }
+            assertEquals("SHIZUKU_UNAVAILABLE", failure?.code)
+            assertTrue("Lost reply could cause a duplicate input", failure!!.outcomeUnknown)
+            assertEquals(1, dispatched)
+            eventually("Unexpected helper death was not observed") { helpers().isEmpty() }
+            assertNotNull(support.installedApps(prefs))
+            assertNotEquals("Next request did not rebind", helper, helpers().single())
+            (context.applicationContext as BridgeApplication).shizukuConnection.close()
         }
         // 必须在原服务端仍存活时检查，停止 Shizuku 会掩盖未退出的进程。
         val deadline = SystemClock.elapsedRealtime() + 5000
@@ -120,7 +216,7 @@ class ShizukuUnlockTest {
         }
         assertEquals(serverPid, shell("pidof shizuku_server"))
         assertTrue("Shizuku helpers still running after unbind: $remaining", remaining.isEmpty())
-        note("PASS: repeated input, launch, catalog and cancelled clipboard calls left no Shizuku helpers.")
+        note("PASS: shared cold bind, cancellation, stale callbacks, idle expiry, one helper PID, no input replay, rebind and zero helpers after close.")
     }
     private suspend fun verifyAdbControls() {
         val fixturePackage = instrumentation.context.packageName
@@ -169,6 +265,9 @@ class ShizukuUnlockTest {
         input { remote ->
             assertEquals(-3, remote.key("POWER"))
             assertEquals(-3, remote.key("BACK; input keyevent 26"))
+            assertEquals(-3, remote.tap(-1, 0))
+            assertEquals(-3, remote.swipe(0, 0, 1, 1, 99))
+            assertEquals(-3, remote.inputText("invalid\ninput"))
             0
         }
         assertTrue("Rejected keys changed screen power", power.isInteractive)

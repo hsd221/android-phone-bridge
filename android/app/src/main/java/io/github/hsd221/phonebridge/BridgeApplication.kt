@@ -7,6 +7,7 @@ import java.lang.ref.WeakReference
 
 /** Counts openings of the app UI, excluding rotation, internal navigation and remote unlock UI. */
 class BridgeApplication : Application(), Application.ActivityLifecycleCallbacks {
+    internal val shizukuConnection by lazy { ShizukuConnection(this) }
     var foregroundGeneration = 0; private set
     private var startedActivities = 0
     private var changingConfiguration = false

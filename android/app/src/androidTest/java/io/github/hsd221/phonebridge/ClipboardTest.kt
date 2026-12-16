@@ -65,12 +65,17 @@ class ClipboardTest {
             session.eventually("Real non-root Shizuku was not available") { support.status().optBoolean("available") }
             assertEquals(2000, support.status().getInt("uid"))
             prefs.shizukuEnabled = true
+            fun helperPid() = session.shell("pidof ${session.context.packageName}:bridge")
+            assertTrue("Enabling Shizuku started a helper", helperPid().isEmpty())
             verify(session.ok("phone_clipboard"), "synthetic background clipboard", "shizuku")
+            val firstPid = helperPid()
+            assertTrue("Expected a single shared helper", firstPid.matches(Regex("[1-9][0-9]*")))
             val longText = "合成clip".repeat(2200)
             fixture("text", longText, "label".repeat(60))
             val bounded = session.ok("phone_clipboard")
             verify(bounded, longText.take(10000), "shizuku", truncated = true)
             assertEquals(200, bounded.getString("label").length)
+            assertEquals("A warm call must read current data with the same helper", firstPid, helperPid())
             prefs.setFlag("pausedOperations", true)
             verify(session.ok("phone_clipboard"), longText.take(10000), "shizuku", truncated = true)
             prefs.setFlag("pausedAll", true)
@@ -93,6 +98,20 @@ class ClipboardTest {
             }
             assertEquals("CANCELLED", cancelled?.code)
             assertEquals("The access callback was not checked after reading Binder data", 3, checks)
+            prefs.shizukuEnabled = false
+            session.eventually("Disabling Shizuku retained a privileged helper") { helperPid().isEmpty() }
+            assertTrue(support.status().optBoolean("available"))
+            session.denied("CLIPBOARD_UNAVAILABLE", "phone_clipboard")
+            prefs.shizukuEnabled = true
+            verify(session.ok("phone_clipboard"), "synthetic background clipboard", "shizuku")
+            val beforeReconnect = helperPid()
+            assertTrue(beforeReconnect.isNotEmpty() && beforeReconnect != firstPid)
+            session.instrumentation.runOnMainSync { BridgeService.start(session.context, "reconnect") }
+            session.eventually("Session disconnect retained the old helper") { helperPid().isEmpty() }
+            session.eventually("Session did not reconnect") { BridgeService.connected }
+            assertTrue("Reconnect must not start the helper", helperPid().isEmpty())
+            verify(session.ok("phone_clipboard"), "synthetic background clipboard", "shizuku")
+            assertTrue(helperPid().let { it.isNotEmpty() && it != beforeReconnect })
             session.shell("locksettings set-disabled false")
             session.shell("input keyevent KEYCODE_SLEEP")
             session.eventually("Synthetic clipboard test did not reach locked state") { keyguard.isKeyguardLocked && !power.isInteractive }
@@ -105,6 +124,7 @@ class ClipboardTest {
             assertEquals("Refusing to stop a different Shizuku server", pid, session.shell("pidof shizuku_server"))
             session.shell("kill $pid")
             session.eventually("Owned Shizuku Binder did not disconnect") { !support.status().optBoolean("available") }
+            session.eventually("Shizuku server death left a helper behind") { helperPid().isEmpty() }
             session.denied("CLIPBOARD_UNAVAILABLE", "phone_clipboard")
             ActivityScenario.launch(MainActivity::class.java).use {
                 session.eventually("MainActivity did not regain foreground for native fallback") { BridgeService.activityVisible }

@@ -359,19 +359,24 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
     }
     private suspend fun openApp(packageName: String, ensure: () -> Unit): JSONObject {
         if (packageName == service.packageName) throw ToolFailure("APP_DENIED", text(R.string.err_bridge_app_local_only))
-        prefs.policy().requireApp(packageName, operation = true)
-        if (service.getSystemService(KeyguardManager::class.java).isKeyguardLocked) throw ToolFailure("DEVICE_LOCKED", text(R.string.err_device_locked))
+        fun checkAccess() {
+            ensure()
+            prefs.policy().requireApp(packageName, operation = true)
+            if (service.getSystemService(KeyguardManager::class.java).isKeyguardLocked) throw ToolFailure("DEVICE_LOCKED", text(R.string.err_device_locked))
+        }
+        checkAccess()
         val launcher = service.packageManager.getLaunchIntentForPackage(packageName) ?: throw ToolFailure("APP_UNAVAILABLE", text(R.string.err_target_app_unavailable))
         if (prefs.shizukuEnabled && shizuku.status().optBoolean("available")) {
             try {
-                return shizuku.launch(launcher.component ?: throw ToolFailure("APP_UNAVAILABLE", text(R.string.err_app_entry_invalid)), ensure)
+                return shizuku.launch(launcher.component ?: throw ToolFailure("APP_UNAVAILABLE", text(R.string.err_app_entry_invalid)), ::checkAccess)
                     .also { PhoneAccessibilityService.instance?.invalidate() }
             } catch (failure: ToolFailure) {
+                if (failure.outcomeUnknown) PhoneAccessibilityService.instance?.invalidate()
                 if (failure.code != "SHIZUKU_UNAVAILABLE" || failure.outcomeUnknown) throw failure
             }
         }
         val accessibility = accessibility()
-        ensure()
+        checkAccess()
         accessibility.startActivity(launcher.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         accessibility.invalidate()
         return JSONObject().put("accepted", true).put("path", "accessibility")
