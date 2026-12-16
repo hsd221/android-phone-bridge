@@ -12,6 +12,7 @@ import android.os.Process
 class ShizukuClipboardService(context: Context) : IClipboardReader.Stub() {
     private val ownerUid = context.applicationInfo.uid
     override fun uid() = Process.myUid()
+    override fun destroy() { kotlin.system.exitProcess(0) }
 
     @Synchronized override fun readText(userId: Int): String? {
         if (uid() != 2000 || Binder.getCallingUid() != ownerUid || userId != ownerUid / 100000) return null

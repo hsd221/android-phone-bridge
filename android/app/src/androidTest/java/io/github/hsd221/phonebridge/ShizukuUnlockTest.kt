@@ -2,6 +2,7 @@ package io.github.hsd221.phonebridge
 
 import android.app.KeyguardManager
 import android.app.UiAutomation
+import android.content.ComponentName
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -10,8 +11,12 @@ import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -74,6 +79,48 @@ class ShizukuUnlockTest {
         eventually("A real non-root Shizuku server is required") { support.status().optBoolean("running") }
         eventually("Test harness did not grant the Shizuku runtime permission") { support.status().optBoolean("available") }
         assertTrue("Shizuku is not authorized as shell UID 2000", support.status().optBoolean("available"))
+    }
+    private suspend fun verifyUserServiceCleanup(serverPid: String) {
+        val support = ShizukuSupport(context)
+        val fixture = ComponentName(instrumentation.context, DesignControlsFixture::class.java)
+        fun helpers() = shell("ps -A -o NAME").lineSequence().map { it.trim() }
+            .filter { it.startsWith("${context.packageName}:") }.toList()
+        withContext(Dispatchers.Main) {
+            repeat(2) { assertEquals("shizuku", support.launch(fixture) {}.getString("path")) }
+            // 发起绑定后，在主线程收到连接回调前取消，随后立即重试绑定。
+            val pending = launch(start = CoroutineStart.UNDISPATCHED) {
+                support.input({ error("Cancelled input was dispatched") }) {}
+            }
+            assertTrue("Expected a pending Shizuku binding", pending.isActive)
+            pending.cancelAndJoin()
+            // 连续绑定同一服务，不等上一个进程死亡后再发下一次调用。
+            repeat(8) { index ->
+                val result = support.input({ remote ->
+                    if (index == 0) assertTrue("${context.packageName}:adb-input" in helpers())
+                    remote.key("TAB")
+                }) {}
+                assertEquals("adb", result?.getString("path"))
+            }
+            repeat(2) { assertNotNull(support.installedApps(prefs)) }
+            repeat(2) {
+                // 在绑定后、读取前取消，不接触剪贴板内容。
+                val cancelled = CancellationException("Cancelled after binding")
+                try {
+                    support.readClipboard { throw cancelled }
+                    fail("Clipboard request was not cancelled")
+                } catch (error: CancellationException) { assertSame(cancelled, error) }
+            }
+        }
+        // 必须在原服务端仍存活时检查，停止 Shizuku 会掩盖未退出的进程。
+        val deadline = SystemClock.elapsedRealtime() + 5000
+        var remaining = helpers()
+        while (remaining.isNotEmpty() && SystemClock.elapsedRealtime() < deadline) {
+            delay(100)
+            remaining = helpers()
+        }
+        assertEquals(serverPid, shell("pidof shizuku_server"))
+        assertTrue("Shizuku helpers still running after unbind: $remaining", remaining.isEmpty())
+        note("PASS: repeated input, launch, catalog and cancelled clipboard calls left no Shizuku helpers.")
     }
     private suspend fun verifyAdbControls() {
         val fixturePackage = instrumentation.context.packageName
@@ -278,6 +325,7 @@ class ShizukuUnlockTest {
             prefs.unlockEnabled = true
             prefs.shizukuEnabled = true
             authorizeShizuku()
+            verifyUserServiceCleanup(serverPid)
             verifyAdbControls()
 
             for (credential in listOf(pin, password, pattern)) {

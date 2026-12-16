@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit
  */
 class ShizukuAdbService : IAdbTools.Stub() {
     override fun uid(): Int = Process.myUid()
+    override fun destroy() { kotlin.system.exitProcess(0) }
 
     override fun tap(x: Int, y: Int): Int = runInput("tap", x.toString(), y.toString())
 

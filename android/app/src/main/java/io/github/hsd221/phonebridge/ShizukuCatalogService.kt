@@ -8,6 +8,7 @@ import org.json.JSONObject
 /** 通过绑定应用的用户上下文查询，仅供本机权限页使用。 */
 class ShizukuCatalogService(private val context: Context) : IAppCatalog.Stub() {
     override fun uid() = Process.myUid()
+    override fun destroy() { kotlin.system.exitProcess(0) }
 
     override fun installedApps(): String? {
         if (uid() != 2000 || Binder.getCallingUid() != context.applicationInfo.uid) return null

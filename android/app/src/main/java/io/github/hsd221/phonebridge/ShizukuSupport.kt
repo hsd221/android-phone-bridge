@@ -6,6 +6,7 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.IBinder
 import android.os.Process
+import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -32,11 +33,24 @@ class ShizukuSupport(private val context: Context) {
         if (!Shizuku.pingBinder()) throw ToolFailure("SHIZUKU_UNAVAILABLE", text(R.string.err_shizuku_start_required))
         Shizuku.requestPermission(101)
     }
+    private fun releaseUserService(args: Shizuku.UserServiceArgs, connection: ServiceConnection?) {
+        if (connection == null) return
+        fun unbind(remove: Boolean) {
+            try { Shizuku.unbindUserService(args, connection, remove) }
+            catch (error: RuntimeException) {
+                Log.w("ShizukuSupport", "UserService unbind failed (remove=$remove): ${error.javaClass.simpleName}")
+            }
+        }
+        // API 13.1.5 的 remove=true 只通知服务端销毁进程。同步清掉本地连接，
+        // 避免旧 Binder 的异步死亡回调中断下一次绑定，或取消时留下未连接的回调。
+        unbind(remove = true)
+        unbind(remove = false)
+    }
     internal suspend fun installedApps(prefs: BridgePrefs): Map<String, String>? {
         fun enabled() = prefs.shizukuEnabled && status().optBoolean("available")
         if (!enabled()) return null
         val args = Shizuku.UserServiceArgs(ComponentName(context, ShizukuCatalogService::class.java))
-            .daemon(false).processNameSuffix("app-catalog").version(1)
+            .daemon(false).processNameSuffix("app-catalog").version(2)
         var connection: ServiceConnection? = null
         return try {
             withTimeoutOrNull(8000) {
@@ -61,12 +75,12 @@ class ShizukuSupport(private val context: Context) {
             }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { null } // 权限页会提示增强不可用，保留本机列表。
-        finally { connection?.let { runCatching { Shizuku.unbindUserService(args, it, true) } } }
+        finally { releaseUserService(args, connection) }
     }
     suspend fun readClipboard(ensure: () -> Unit): JSONObject? {
         if (!status().optBoolean("available")) return null
         val args = Shizuku.UserServiceArgs(ComponentName(context, ShizukuClipboardService::class.java))
-            .daemon(false).processNameSuffix("clipboard-read").version(1)
+            .daemon(false).processNameSuffix("clipboard-read").version(2)
         var connection: ServiceConnection? = null
         try {
             // A cold shell process can need several seconds on slower devices;
@@ -89,11 +103,11 @@ class ShizukuSupport(private val context: Context) {
             val value = withContext(Dispatchers.IO) { ensure(); reader.readText(Process.myUid() / 100000) }
             ensure()
             return value?.takeIf { it.length <= 65536 }?.let(::JSONObject)
-        } finally { connection?.let { runCatching { Shizuku.unbindUserService(args, it, true) } } }
+        } finally { releaseUserService(args, connection) }
     }
     suspend fun launch(component: ComponentName, ensure: () -> Unit): JSONObject {
         if (!status().optBoolean("available")) throw ToolFailure("SHIZUKU_UNAVAILABLE", text(R.string.err_shizuku_unavailable))
-        val args = Shizuku.UserServiceArgs(ComponentName(context, ShizukuLauncherService::class.java)).daemon(false).processNameSuffix("launcher").version(1)
+        val args = Shizuku.UserServiceArgs(ComponentName(context, ShizukuLauncherService::class.java)).daemon(false).processNameSuffix("launcher").version(2)
         var connection: ServiceConnection? = null
         try {
             val launcher = withTimeout(8000) {
@@ -114,14 +128,14 @@ class ShizukuSupport(private val context: Context) {
             val result = withContext(Dispatchers.IO) { ensure(); launcher.launch(component.packageName, component.className) }
             if (result != 0) throw ToolFailure("ACTION_REJECTED", text(R.string.err_shizuku_launch_failed, result), outcomeUnknown = result == -4)
             return JSONObject().put("accepted", true).put("path", "shizuku")
-        } finally { connection?.let { runCatching { Shizuku.unbindUserService(args, it, true) } } }
+        } finally { releaseUserService(args, connection) }
     }
 
     /** Execute one fixed ADB-equivalent primitive through a shell-UID UserService. */
     suspend fun input(action: (IAdbTools) -> Int, ensure: () -> Unit): JSONObject? {
         if (!status().optBoolean("available")) return null
         val args = Shizuku.UserServiceArgs(ComponentName(context, ShizukuAdbService::class.java))
-            .daemon(false).processNameSuffix("adb-input").version(2)
+            .daemon(false).processNameSuffix("adb-input").version(3)
         var connection: ServiceConnection? = null
         try {
             val adb = withTimeout(5000) {
@@ -142,6 +156,6 @@ class ShizukuSupport(private val context: Context) {
             val result = withContext(Dispatchers.IO) { ensure(); action(adb) }
             if (result != 0) throw ToolFailure("ACTION_REJECTED", text(R.string.err_adb_input_failed, result), outcomeUnknown = result == -4)
             return JSONObject().put("accepted", true).put("path", "adb")
-        } finally { connection?.let { runCatching { Shizuku.unbindUserService(args, it, true) } } }
+        } finally { releaseUserService(args, connection) }
     }
 }
