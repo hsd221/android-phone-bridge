@@ -43,7 +43,7 @@ docker compose ps
 docker compose exec bridge node /app/dist/cli.js pair
 ```
 
-镜像内已包含 Node.js 与运行时依赖，宿主机无需单独安装 Node.js。Compose 默认从源码构建；若改用 GHCR 上与版本匹配的多架构预构建镜像，可在 `.env` 中设置 `PHONE_BRIDGE_IMAGE=ghcr.io/hsd221/android-phone-bridge:<版本>`（正式版可用 `:latest`，预发布版填写对应版本号如 `0.3.1-pre.2`），再执行 `docker compose pull && docker compose up -d --no-build`。
+镜像内已包含 Node.js 与运行时依赖，宿主机无需单独安装 Node.js。Compose 默认从源码构建；若使用 GHCR 预构建多架构镜像，在 `.env` 中设置 `PHONE_BRIDGE_IMAGE=ghcr.io/hsd221/android-phone-bridge:<版本>`，正式版可用 `:latest` 或具体版本号如 `0.4.0`，预发布版填写对应标签，再执行 `docker compose pull && docker compose up -d --no-build`。离线环境可从 Release 下载 `phone-bridge-container.tar` 并通过 `docker load -i phone-bridge-container.tar` 导入后引用。
 
 容器默认只映射宿主机 `127.0.0.1:8787` 供外部 HTTPS 反向代理转发。容器内部监听 `0.0.0.0:8787`，`behindProxy: true` 明确允许这一内部明文代理，手机端连接仍走 HTTPS/WSS。容器本身不提供证书或反向代理；若反代同在 Docker 中运行，应接入同一网络并转发至 `bridge:8787`，同时保留原始 `Host` 与 WebSocket 升级头。
 
@@ -62,7 +62,7 @@ HTTP MCP 接入需从宿主机数据卷读取 `bridge.config.json` 中的 `harne
 
 ### 方式二：单文件可执行程序
 
-若所选 [Release](https://github.com/hsd221/android-phone-bridge/releases) 包含 `phone-bridge-<版本>-linux-x64`、`linux-arm64` 或 `windows-x64.exe`，下载对应文件并核对 `SHA256SUMS`（早期版本可能仅提供 APK）。程序内嵌 Node.js 运行时（Linux 需 glibc 环境，推荐 Ubuntu 24.04+；Windows 推荐 Windows 11）。
+若所选 [Release](https://github.com/hsd221/android-phone-bridge/releases) 包含 `phone-bridge-<版本>-linux-x64`、`linux-arm64` 或 `windows-x64.exe`，下载对应文件并对照 `SHA256SUMS` 校验（Linux 可用 `sha256sum -c SHA256SUMS --ignore-missing`，Windows 可用 `Get-FileHash -Algorithm SHA256`）。程序内嵌 Node.js 运行时，Linux 需 glibc 环境，Windows 推荐 Windows 11。
 
 将可执行文件放入专用目录（Linux 先执行 `chmod +x <文件名>`，可重命名为 `phone-bridge`）：
 
@@ -215,7 +215,7 @@ cd android
 }
 ```
 
-- 脚本与配置文件均须填写绝对路径（Windows 形如 `C:/Users/YourName/android-phone-bridge/dist/cli.js`）。
+- 脚本与配置文件均须填写绝对路径，形如 `C:/Users/YourName/android-phone-bridge/dist/cli.js`。使用单文件程序时，直接将 `command` 设为 `/absolute/path/to/phone-bridge`、`args` 设为 `["mcp", "--config", "/absolute/path/to/bridge.config.json"]`。
 - `stdio` 只作本地转发代理，底层 `serve` 进程需先保持运行。
 
 ### 升级与版本核对

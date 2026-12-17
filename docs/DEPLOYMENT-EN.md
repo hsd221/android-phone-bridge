@@ -43,7 +43,7 @@ docker compose ps
 docker compose exec bridge node /app/dist/cli.js pair
 ```
 
-The image bundles Node.js and dependencies, so Node.js is not required on the host. Compose builds from source by default; to use a matching prebuilt multi-arch image from GHCR instead, set `PHONE_BRIDGE_IMAGE=ghcr.io/hsd221/android-phone-bridge:<version>` in `.env` (use `:latest` for stable releases or exact prerelease tags such as `0.3.1-pre.2`), run `docker compose pull`, and start with `docker compose up -d --no-build`.
+The image bundles Node.js and dependencies, so Node.js is not required on the host. Compose builds from source by default; to use a prebuilt multi-arch GHCR image, set `PHONE_BRIDGE_IMAGE=ghcr.io/hsd221/android-phone-bridge:<version>` in `.env` (`:latest` or `0.4.0` for stable releases, or an exact prerelease tag), then run `docker compose pull && docker compose up -d --no-build`. For offline deployments, download `phone-bridge-container.tar` from Releases and load it via `docker load -i phone-bridge-container.tar`.
 
 By default, Compose publishes only on host loopback `127.0.0.1:8787` for an external HTTPS reverse proxy. Inside the container the service listens on `0.0.0.0:8787`, with `behindProxy: true` explicitly allowing internal plaintext proxying while the phone continues using HTTPS/WSS. The container does not terminate TLS itself. If your reverse proxy also runs in Docker, attach it to the same Docker network, forward to `bridge:8787`, and preserve original `Host` and WebSocket upgrade headers.
 
@@ -62,7 +62,7 @@ For trusted LAN development only, set `BRIDGE_PUBLIC_URL=http://<LAN_IP>:8787`, 
 
 ### Option 2: Standalone Executable
 
-If your selected [Release](https://github.com/hsd221/android-phone-bridge/releases) includes `phone-bridge-<version>-linux-x64`, `linux-arm64`, or `windows-x64.exe`, download the matching binary and verify `SHA256SUMS` (older releases may contain APK assets only). Standalone binaries embed Node.js and need no separate runtime (Linux requires glibc, Ubuntu 24.04+ recommended; Windows uses Windows 11).
+If your selected [Release](https://github.com/hsd221/android-phone-bridge/releases) includes `phone-bridge-<version>-linux-x64`, `linux-arm64`, or `windows-x64.exe`, download the matching binary and verify `SHA256SUMS` via `sha256sum -c SHA256SUMS --ignore-missing` on Linux or `Get-FileHash -Algorithm SHA256` on Windows. Standalone binaries embed Node.js and require glibc on Linux or Windows 11 on Windows.
 
 Place the binary in a dedicated directory. On Linux, run `chmod +x <filename>` and optionally rename to `phone-bridge`:
 
@@ -232,7 +232,7 @@ For clients that only launch local MCP subprocesses (such as Claude Desktop):
 }
 ```
 
-- Use absolute paths (e.g., `C:/Users/YourName/android-phone-bridge/dist/cli.js` on Windows).
+- Use absolute paths such as `C:/Users/YourName/android-phone-bridge/dist/cli.js` on Windows. With a standalone binary, set `command` to `/absolute/path/to/phone-bridge` and `args` to `["mcp", "--config", "/absolute/path/to/bridge.config.json"]`.
 - `stdio` acts as a lightweight local adapter; the underlying `serve` process must already be running.
 
 ### Upgrading & Version Checks

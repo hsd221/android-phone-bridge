@@ -8,13 +8,13 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-[![Release](https://img.shields.io/github/v/release/hsd221/android-phone-bridge?include_prereleases&style=flat-square&label=Release)](https://github.com/hsd221/android-phone-bridge/releases)
+[![Release](https://img.shields.io/github/v/release/hsd221/android-phone-bridge?style=flat-square&label=Release)](https://github.com/hsd221/android-phone-bridge/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/hsd221/android-phone-bridge/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/hsd221/android-phone-bridge/actions)
 [![Android](https://img.shields.io/badge/Android-11%2B%20(API%2030%2B)-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/hsd221/android-phone-bridge/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](package.json)
 [![License](https://img.shields.io/github/license/hsd221/android-phone-bridge?style=flat-square)](LICENSE)
 
-[Demo](#demo) · [Pairing & UI](#pairing--ui) · [Architecture](#architecture) · [MCP Tools](#mcp-tools) · [Quick Start](#quick-start) · [Documentation](#documentation)
+[Demo](#demo) · [Why Android Phone Bridge](#why-android-phone-bridge) · [Pairing & UI](#pairing--ui) · [Architecture](#architecture) · [MCP Tools](#mcp-tools) · [Quick Start](#quick-start) · [Documentation](#documentation)
 
 </div>
 
@@ -29,6 +29,21 @@
   <img src="docs/assets/demo-workflow.gif" alt="AI Agent controlling an Android phone via MCP" width="780" />
   <p><sub>▲ Live capture: AI Agent calls MCP tools over Streamable HTTP to open the demo app, read the UI tree, type text, tap confirm, scroll, and capture a screenshot</sub></p>
 </div>
+
+---
+
+## Why Android Phone Bridge
+
+With a desktop agent like Claude Code or Cursor, getting context from your phone usually means taking a screenshot, sending it over chat to your computer, and feeding the file back to the model. On the go, built-in phone assistants stay locked to vendor clouds and preset skills instead of your own workflows or local models.
+
+With Android Phone Bridge running, you can simply tell your desktop agent to check your phone—it reads the UI tree, navigates, or grabs screenshots on its own. Your phone connects outbound over cellular or Wi-Fi to your self-hosted Bridge, so your reasoning can even stay on a local private LLM.
+
+| | ADB-based MCP | Vision-only Agents | Built-in Phone AI | Android Phone Bridge |
+| :--- | :--- | :--- | :--- | :--- |
+| **Connectivity** | USB cable, same LAN, or extra tunneling | Often tied to local ADB or host relay | Vendor cloud only | **Outbound WSS over 4G/5G or Wi-Fi**—no open phone ports |
+| **Token Cost & Speed** | Ad-hoc scripts or raw dumps | Full screenshot per step | Closed pipeline | **Accessibility tree + `compact` + 8-step `phone_batch`**; screenshots only on demand |
+| **Privacy & Models** | Depends on wrapper scripts | Screenshots sent to cloud VLMs | Tied to vendor cloud and models | **Self-hosted & local-LLM friendly**; Bridge persists no screens or input |
+| **Access Control** | Full device debug privileges once enabled | Minimal per-app isolation | Fixed by vendor | **Default-deny, Allowlist/Blocklist read-operate split, `FLAG_SECURE`, instant shade pause** |
 
 ---
 
@@ -56,33 +71,33 @@
   <tr>
     <td align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ui-connection-dark.png" />
-        <source media="(prefers-color-scheme: light)" srcset="docs/assets/ui-connection-light.png" />
-        <img src="docs/assets/ui-connection-light.png" width="175" alt="Connection screen" />
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ui-connection-en-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/assets/ui-connection-en-light.png" />
+        <img src="docs/assets/ui-connection-en-light.png" width="175" alt="Connection screen" />
       </picture>
       <br /><sub><b>Connection</b><br/>QR pairing &amp; status</sub>
     </td>
     <td align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ui-access-dark.png" />
-        <source media="(prefers-color-scheme: light)" srcset="docs/assets/ui-access-light.png" />
-        <img src="docs/assets/ui-access-light.png" width="175" alt="Access control screen" />
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ui-access-en-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/assets/ui-access-en-light.png" />
+        <img src="docs/assets/ui-access-en-light.png" width="175" alt="Access control screen" />
       </picture>
       <br /><sub><b>Access</b><br/>Two-tier pause &amp; tools</sub>
     </td>
     <td align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ui-apps-dark.png" />
-        <source media="(prefers-color-scheme: light)" srcset="docs/assets/ui-apps-light.png" />
-        <img src="docs/assets/ui-apps-light.png" width="175" alt="App permissions screen" />
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ui-apps-en-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/assets/ui-apps-en-light.png" />
+        <img src="docs/assets/ui-apps-en-light.png" width="175" alt="App permissions screen" />
       </picture>
       <br /><sub><b>App permissions</b><br/>Allowlist / Blocklist / YOLO</sub>
     </td>
     <td align="center">
       <picture>
-        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ui-settings-dark.png" />
-        <source media="(prefers-color-scheme: light)" srcset="docs/assets/ui-settings-light.png" />
-        <img src="docs/assets/ui-settings-light.png" width="175" alt="Settings screen" />
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/ui-settings-en-dark.png" />
+        <source media="(prefers-color-scheme: light)" srcset="docs/assets/ui-settings-en-light.png" />
+        <img src="docs/assets/ui-settings-en-light.png" width="175" alt="Settings screen" />
       </picture>
       <br /><sub><b>Settings</b><br/>System grants &amp; Live Updates</sub>
     </td>
@@ -153,7 +168,9 @@ Exposes **21 MCP tools** covering device perception, UI interaction, local lock/
 
 ## Quick Start
 
-### 1. Start the Bridge and generate a pairing code (Docker Compose)
+### 1. Start the Bridge and generate a pairing code
+
+**Docker Compose (always-on HTTPS deployment)**:
 
 ```sh
 cp .env.example .env    # Set BRIDGE_PUBLIC_URL to an HTTPS origin reachable from your phone
@@ -161,28 +178,44 @@ docker compose up -d --build
 docker compose exec bridge node /app/dist/cli.js pair
 ```
 
-<details>
-<summary>Other deployment options: GHCR image / standalone binary / Node.js 22+ source</summary>
+**Standalone executable (quick local Wi-Fi setup without Node.js or Docker)**:
 
-- **Prebuilt GHCR multi-arch image**: Set `PHONE_BRIDGE_IMAGE=ghcr.io/hsd221/android-phone-bridge:<version>` in `.env`, then run `docker compose pull && docker compose up -d --no-build`.
-- **Standalone executable** (from [Releases](https://github.com/hsd221/android-phone-bridge/releases)) or **Node.js 22+ source** (`npm ci && npm run build`):
+Download the Linux or Windows binary from [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) and verify it against `SHA256SUMS`. On Linux, run `chmod +x` on the downloaded file first:
+
+```sh
+./phone-bridge init --config bridge.config.json --public-url http://<LAN_IP>:8787 --host 0.0.0.0 --allow-insecure-lan
+./phone-bridge serve --config bridge.config.json
+# In a second terminal
+./phone-bridge pair --config bridge.config.json
+```
+
+<details>
+<summary>Other options: prebuilt GHCR image / Node.js 22+ source</summary>
+
+- **Prebuilt GHCR multi-arch image**: Set `PHONE_BRIDGE_IMAGE=ghcr.io/hsd221/android-phone-bridge:latest` in `.env`, then run `docker compose pull && docker compose up -d --no-build`.
+- **Node.js 22+ source** (`npm ci && npm run build`):
   ```sh
   node dist/cli.js init --config bridge.config.json --public-url https://phone-bridge.example.com
   node dist/cli.js serve --config bridge.config.json
   # Generate QR code and one-time pairing code in a second terminal
   node dist/cli.js pair --config bridge.config.json
   ```
-- See the [Deployment Guide](docs/DEPLOYMENT-EN.md) for Caddy / native TLS reverse proxy setup and LAN HTTP development mode.
+- See the [Deployment Guide](docs/DEPLOYMENT-EN.md) for Caddy / native TLS reverse proxy setup, systemd, offline container archives, and LAN Docker configuration.
 
 </details>
 
 ### 2. Install the APK and pair your phone
 
-1. Download `phone-bridge-<version>.apk` from [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) (verify `SHA256SUMS`; requires Android 11+).
-2. Open the **Connection** tab, tap **Scan to pair** (or enter the Bridge URL and one-time code manually; do not enter `harnessToken`).
-3. Open **Settings** and **Access** to enable Accessibility, background exemptions, desired tool toggles, and target app permissions.
+1. Download `phone-bridge-<version>.apk` from [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases), verify `SHA256SUMS`, and install on Android 11+.
+2. Open the **Connection** tab and tap **Scan to pair**, or enter the Bridge URL and one-time code manually. If connecting over plain local Wi-Fi HTTP, turn on **Allow local HTTP connection** first.
+3. Open **Settings** and **Access** to enable Accessibility, background exemptions, desired tool toggles, and target app permissions. Start with a single app like Calculator when testing.
+
+> [!NOTE]
+> On Android 13+ or vendor ROMs, sideloaded APKs often have Accessibility greyed out as *Restricted settings*. Open system **App info → ⋮ → Allow restricted settings** first, then return to enable Accessibility and disable battery restrictions.
 
 ### 3. Connect your MCP client
+
+Read `harnessToken` from `bridge.config.json`. With Docker Compose, print it via `docker compose exec bridge cat /data/bridge.config.json`.
 
 ```json
 {
@@ -197,7 +230,7 @@ docker compose exec bridge node /app/dist/cli.js pair
 }
 ```
 
-> Local `stdio` MCP clients can use `node /path/to/dist/cli.js mcp --config ...` or `docker compose exec -T bridge node /app/dist/cli.js mcp`; see [Deployment Guide](docs/DEPLOYMENT-EN.md).
+> Streamable HTTP works directly in clients such as Cursor, Claude Code, and VS Code; replace the URL with `http://<LAN_IP>:8787/mcp` for local Wi-Fi testing. Local `stdio`-only clients such as Claude Desktop can use `phone-bridge mcp --config ...`, `node /path/to/dist/cli.js mcp --config ...`, or `docker compose exec -T bridge node /app/dist/cli.js mcp`. See the [Deployment Guide](docs/DEPLOYMENT-EN.md).
 
 ---
 
@@ -213,11 +246,14 @@ docker compose exec bridge node /app/dist/cli.js pair
 | [Implementation & Architecture (IMPLEMENTATION-EN.md)](docs/IMPLEMENTATION-EN.md) | [IMPLEMENTATION.md](docs/IMPLEMENTATION.md) | Module boundaries, outbound relay, credential isolation, multi-window checks, Shizuku & local unlock |
 | [Android UI & Components (ANDROID-UI-EN.md)](docs/ANDROID-UI-EN.md) | [ANDROID-UI.md](docs/ANDROID-UI.md) | Tab layout, Allowlist/Blocklist/YOLO modes, call notifications, localization & app updates |
 | [Testing & Verification (TESTING-EN.md)](docs/TESTING-EN.md) | [TESTING.md](docs/TESTING.md) | Automated checks, AOSP emulator E2E suites, CI matrix & 10-step real-device checklist |
+| [Changelog (CHANGELOG.md)](CHANGELOG.md) | [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md) | Release history and user-visible changes |
+| [Contributing (CONTRIBUTING.md)](CONTRIBUTING.md) | [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md) | Development setup, local checks, design boundaries & PR checklist |
+| [Security Policy (SECURITY.md)](SECURITY.md) | [SECURITY.zh-CN.md](SECURITY.zh-CN.md) | Security invariants and private vulnerability reporting |
 
 ---
 
 <div align="center">
 
-Licensed under [Apache License 2.0](LICENSE) · Star the repository if you find it useful
+Licensed under [Apache License 2.0](LICENSE) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · Star the repository if you find it useful
 
 </div>

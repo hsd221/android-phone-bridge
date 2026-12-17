@@ -2,7 +2,7 @@
 
 # 测试与设备验收记录
 
-> **记录窗口**：2026-10-27 至 2026-11-12（含后续版本专项回归补充）
+> **记录窗口**：2026-10-27 至 2026-12-17（含后续版本专项回归补充）
 > **说明**：模拟器与 CI 全绿用于验证协议逻辑与 AOSP 行为；不同厂商定制 ROM 的后台限制、通知展示与锁屏布局差异较大，实体手机兼容情况仍需以真机实测为准。
 
 ---
@@ -102,7 +102,7 @@ npm run test:android:boot -- emulator-5554
 1. **启动与配对**：运行 Bridge 并接入 MCP 客户端，生成配对码；安装主 APK 并完成配对。
 2. **默认拒绝校验**：未启用任何工具开关时，调用 `phone_status` 应正常返回；调用 `phone_location`、`phone_ui` 等应返回 `CAPABILITY_DENIED`。
 3. **系统授权与工具开启**：按需开启工具开关、无障碍服务、精确/始终定位与通知权限；在 Android 15 或定制 ROM 上遇到窗口 `APP_DENIED` 时，按需在应用权限中放行系统桌面 Launcher（如 `com.android.launcher3` 或厂商桌面）及 `com.android.systemui`。
-4. **Demo 应用闭环**：安装 `demo-debug.apk` 并在权限管理中放行读写权限，通过 Agent 执行 `phone_open_app` → `phone_ui` → `phone_input` → `phone_tap` → `phone_ui` 验证。
+4. **Demo 应用闭环**：从源码编译或 CI 产物获取 `demo-debug.apk`，或改用计算器等单个系统应用验证；放行读写权限后，执行 `phone_open_app` → `phone_ui` → `phone_input` → `phone_tap` → `phone_ui`。
 5. **安全边界拦截**：切换至未授权应用、弹出软键盘或处于密码/锁屏界面时，确认截屏与交互请求均被拦截。
 6. **两级暂停**：从通知栏点击“暂停操作”确认读取可用、操作被拒；点击“暂停全部”确认除 `phone_status` 外全部被拒。
 7. **切网与防重放**：在请求执行或排队中切换/断开手机网络，重连后确认未完成的变动动作不会重新触发。
@@ -135,3 +135,5 @@ npm run test:android:boot -- emulator-5554
 - **调用状态提示与 Live Updates**：`ToolCallStatusTest`、`ToolCallNotificationTest`、`NotificationSystemUiTest` 与 `NotificationPermissionTest` 覆盖并发合并、最后一次调用后保留 5 秒、关闭“手机工具桥连接”类别后仍保持调用通知展示以及通知权限拒绝禁用开关，覆盖 API 35、36 与 36.1；Live Updates 胶囊最终视觉样式由设备系统决定。
 - **扫码配对与分发冒烟**：使用 `npx tsx scripts/generate-qr-camera-fixture.ts /tmp/phone-bridge-qr-camera.png` 配合模拟器 `-camera-back imagefile:<绝对路径>` 验证了终端 ANSI 二维码重构图 → Camera2 YUV → ZXing → 地址确认的端到端链路（`PairingQrUiTest#cameraImageQrReturnsToTheSameConfirmationFlow`），并完成单文件二进制与 Docker Compose 隔离冒烟。
 - **后台剪贴板与有界媒体读取（`test:android:data`）**：在 API 35 专用模拟器（`0.3.1-pre.1`）运行 `ClipboardTest`（前台原生读取 vs 外部应用前台时 UID 2000 Shizuku 读取、10000 字符截断、非文本 URI 拒绝、锁屏拒绝、空返回报错 `CLIPBOARD_UNAVAILABLE`）与 `MediaReadTest` / `MediaContentTest`（合成 PNG/HEIC/MP4 经真实 `MediaStore` 与 MCP 逐字节比对、大小上限与超限拒绝、MIME 校验及两级暂停/取消中断）。不同厂商 ROM 的剪贴板 Binder 行为存在差异，遇到未识别系统契约时默认保守返回不可用。
+- **复合手势、批量编排与精简查询（`0.3.1-pre.2` – `0.4.0`）**：Bridge 单测、Android JVM 单测与模拟器测试覆盖 `phone_gesture` 连续拖动/多段路径/双指缩放与取消抬指、`phone_batch` 1–8 步顺序/并行只读与 10 MiB 体积上限、`compact: true` 精简返回，以及 `target` + `waitMs` 控件等待。
+- **应用授权模式、Shizuku 复用与近期修复（`0.3.1-pre.3` – `0.4.0`）**：`Checks` run `50073518312` 全部 7 个 job 通过，API 35/36/36.1 覆盖白名单/黑名单/YOLO 切换、系统设置返回刷新及 API 35 连续调用通知可见性；API 35 额外覆盖 Shizuku 共享辅助进程 15 秒空闲退出、解绑清理及上滑解锁后的 Shizuku 键盘复核。

@@ -8,13 +8,13 @@
 
 **简体中文** | [English](README.md)
 
-[![Release](https://img.shields.io/github/v/release/hsd221/android-phone-bridge?include_prereleases&style=flat-square&label=Release)](https://github.com/hsd221/android-phone-bridge/releases)
+[![Release](https://img.shields.io/github/v/release/hsd221/android-phone-bridge?style=flat-square&label=Release)](https://github.com/hsd221/android-phone-bridge/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/hsd221/android-phone-bridge/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/hsd221/android-phone-bridge/actions)
 [![Android](https://img.shields.io/badge/Android-11%2B%20(API%2030%2B)-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/hsd221/android-phone-bridge/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](package.json)
 [![License](https://img.shields.io/github/license/hsd221/android-phone-bridge?style=flat-square)](LICENSE)
 
-[效果演示](#效果演示) · [配对与界面](#配对与界面) · [架构与原理](#架构与原理) · [工具能力](#mcp-工具能力) · [快速开始](#快速开始) · [文档导航](#文档导航)
+[效果演示](#效果演示) · [为什么用它](#为什么用-android-phone-bridge) · [配对与界面](#配对与界面) · [架构与原理](#架构与原理) · [工具能力](#mcp-工具能力) · [快速开始](#快速开始) · [文档导航](#文档导航)
 
 </div>
 
@@ -30,6 +30,21 @@
   <img src="docs/assets/demo-workflow.gif" alt="AI Agent 通过 MCP 操作 Android 手机演示" width="780" />
   <p><sub>▲ 实机录屏：AI Agent 经 Streamable HTTP 调用 MCP 工具打开演示应用、读取控件、输入文字、点击确认、滑动并截屏</sub></p>
 </div>
+
+---
+
+## 为什么用 Android Phone Bridge
+
+平时用电脑上的 Claude Code、Cursor 或桌面 Agent，想让它看一眼手机里的页面或消息，传统做法只能手动截屏、发微信传到电脑、找路径再喂给模型；想在出门时让 AI 帮你操作手机，系统自带助手往往绑定厂商云端与固定白名单，既换不了本地模型，也接不进自己的工作流。
+
+开启 Android Phone Bridge 后，直接对电脑上的 Agent 说一句“看一下我手机”，它就能自行读屏、翻页或按需截图；人在外地用 4G/5G，一样能连回家里自建的 Bridge 与本地私有大模型。
+
+| 维度 | 传统 ADB + MCP | 纯视觉截屏 Agent | 手机自带 AI | Android Phone Bridge |
+| :--- | :--- | :--- | :--- | :--- |
+| **网络与场景** | 依赖 USB 数据线或同一局域网，外出需配内网穿透 | 多数需局域网调试或桌面端伴随转发 | 仅限本机在线调用 | **蜂窝流量 / Wi-Fi 主动出站直连**，出门也能连家里 Agent |
+| **Token 与速度** | 需自行拼装命令与截图 | 每步传高分辨率截图，耗时且费 Token | 黑盒调度 | **无障碍控件树 + `compact` 精简 + 8 步批量调用**，按需才截图 |
+| **隐私与模型** | 取决于外围脚本 | 图片普遍送往云端视觉模型 | 绑定厂商云端与默认模型 | **全自托管，可接本地私有模型**，Bridge 不落盘屏幕与输入 |
+| **安全边界** | 打开调试即交出整机控制权 | 依赖应用自身防误触 | 由厂商策略决定 | **默认全拒绝、白/黑名单分应用读写分离、密码界面拦截、通知栏急停** |
 
 ---
 
@@ -154,7 +169,9 @@ flowchart LR
 
 ## 快速开始
 
-### 1. 启动 Bridge 并生成配对码（Docker Compose）
+### 1. 启动 Bridge 并生成配对码
+
+**Docker Compose（公网 HTTPS 长期部署）**：
 
 ```sh
 cp .env.example .env    # 将 BRIDGE_PUBLIC_URL 设为手机可访问的 HTTPS 地址
@@ -162,28 +179,44 @@ docker compose up -d --build
 docker compose exec bridge node /app/dist/cli.js pair
 ```
 
-<details>
-<summary>其他部署方式：GHCR 镜像 / 单文件程序 / Node.js 22+ 源码</summary>
+**单文件程序（无 Node.js 或 Docker，局域网快速试跑）**：
 
-- **GHCR 多架构镜像**：在 `.env` 中设置 `PHONE_BRIDGE_IMAGE=ghcr.io/hsd221/android-phone-bridge:<版本>` 后运行 `docker compose pull && docker compose up -d --no-build`。
-- **单文件程序**（从 [Releases](https://github.com/hsd221/android-phone-bridge/releases) 下载对应平台产物）或 **源码运行**（`npm ci && npm run build`）：
+从 [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) 下载对应平台产物并对照 `SHA256SUMS` 校验，Linux 需先添加可执行权限 `chmod +x`：
+
+```sh
+./phone-bridge init --config bridge.config.json --public-url http://<局域网IP>:8787 --host 0.0.0.0 --allow-insecure-lan
+./phone-bridge serve --config bridge.config.json
+# 在第二个终端生成二维码与一次性配对码
+./phone-bridge pair --config bridge.config.json
+```
+
+<details>
+<summary>其他部署方式：GHCR 镜像 / Node.js 22+ 源码</summary>
+
+- **GHCR 多架构镜像**：在 `.env` 中设置 `PHONE_BRIDGE_IMAGE=ghcr.io/hsd221/android-phone-bridge:latest` 后运行 `docker compose pull && docker compose up -d --no-build`。
+- **源码运行**（`npm ci && npm run build`）：
   ```sh
   node dist/cli.js init --config bridge.config.json --public-url https://phone-bridge.example.com
   node dist/cli.js serve --config bridge.config.json
   # 在另一终端生成二维码与一次性配对码
   node dist/cli.js pair --config bridge.config.json
   ```
-- HTTPS 反向代理（Caddy / 原生 TLS）与局域网 HTTP 调试模式详见 [部署指南](docs/DEPLOYMENT.md)。
+- HTTPS 反向代理、systemd、离线容器归档与局域网 Docker 配置见 [部署指南](docs/DEPLOYMENT.md)。
 
 </details>
 
 ### 2. 安装 APK 并配对授权
 
-1. 从 [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) 下载对应版本的 `phone-bridge-<版本>.apk`（核对 `SHA256SUMS`，要求 Android 11+）。
-2. 打开手机端 **“连接”** 页扫码或输入配对码完成绑定（切勿填入 `harnessToken`）。
-3. 在 **“设置”** 与 **“访问”** 页按需开启无障碍服务、后台保活、工具开关及目标应用权限。
+1. 从 [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) 下载并校验 `phone-bridge-<版本>.apk`，安装至 Android 11+ 设备。
+2. 打开手机端 **连接** 页扫码配对，或手动输入 Bridge 地址与配对码。走局域网 HTTP 试跑时需先打开 **允许本地 HTTP 连接**。
+3. 在 **设置** 与 **访问** 页开启无障碍服务、后台保活、所需工具开关和目标应用权限，初次测试建议先只放行计算器等单个应用。
+
+> [!NOTE]
+> Android 13+ 或部分国产系统安装侧载 APK 后，无障碍开关会被系统置灰提示“受限制的设置”。请先进入系统 **应用信息 → 右上角 ⋮ → 允许受限制的设置**，再返回开启无障碍并放行自启动与电池限制。
 
 ### 3. 接入 MCP 客户端
+
+从 `bridge.config.json` 读取 `harnessToken`。Docker Compose 部署可执行 `docker compose exec bridge cat /data/bridge.config.json` 查看。
 
 ```json
 {
@@ -198,7 +231,7 @@ docker compose exec bridge node /app/dist/cli.js pair
 }
 ```
 
-> 仅支持本地 `stdio` 的客户端可使用 `node /path/to/dist/cli.js mcp --config ...` 或 `docker compose exec -T bridge node /app/dist/cli.js mcp`，详见 [部署指南](docs/DEPLOYMENT.md)。
+> 支持 Streamable HTTP 的客户端（如 Cursor、Claude Code、VS Code）可直接使用上方配置，局域网试跑将地址改为 `http://<局域网IP>:8787/mcp`。仅支持本地 `stdio` 的客户端（如 Claude Desktop）可使用 `phone-bridge mcp --config ...`、`node /path/to/dist/cli.js mcp --config ...` 或 `docker compose exec -T bridge node /app/dist/cli.js mcp`，详见 [部署指南](docs/DEPLOYMENT.md)。
 
 ---
 
@@ -214,11 +247,14 @@ docker compose exec bridge node /app/dist/cli.js pair
 | [技术实现与架构设计 (IMPLEMENTATION.md)](docs/IMPLEMENTATION.md) | 模块职责、出站中继、双重凭证隔离、无障碍多窗口校验、Shizuku 与本地解锁 |
 | [Android 界面与组件 (ANDROID-UI.md)](docs/ANDROID-UI.md) | 三页分工、黑白名单 / YOLO 权限模式、调用状态提示、语言资源与自动更新 |
 | [测试与设备验收记录 (TESTING.md)](docs/TESTING.md) | 自动化检查命令、AOSP 模拟器闭环、CI 矩阵与实体真机 10 步验收 |
+| [更新日志 (CHANGELOG.zh-CN.md)](CHANGELOG.zh-CN.md) | 版本发布历史与面向用户的变更汇总（[English](CHANGELOG.md)） |
+| [参与贡献指南 (CONTRIBUTING.zh-CN.md)](CONTRIBUTING.zh-CN.md) | 本地开发环境、校验命令、安全设计边界与 PR 规范（[English](CONTRIBUTING.md)） |
+| [安全策略 (SECURITY.zh-CN.md)](SECURITY.zh-CN.md) | 安全基线说明与私密漏洞披露渠道（[English](SECURITY.md)） |
 
 ---
 
 <div align="center">
 
-基于 [Apache License 2.0](LICENSE) 开源 · 若这个项目对你有帮助，欢迎 Star 支持
+基于 [Apache License 2.0](LICENSE) 开源 · [更新日志](CHANGELOG.zh-CN.md) · [参与贡献](CONTRIBUTING.zh-CN.md) · [安全策略](SECURITY.zh-CN.md) · 若这个项目对你有帮助，欢迎 Star 支持
 
 </div>

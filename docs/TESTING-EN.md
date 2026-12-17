@@ -2,7 +2,7 @@
 
 # Testing and Device Verification Records
 
-> **Recorded window**: 2026-10-27 to 2026-11-12 (with subsequent feature regression notes)
+> **Recorded window**: 2026-10-27 to 2026-12-17 (with subsequent feature regression notes)
 > **Scope**: Emulator and CI suites verify protocol logic and AOSP behavior; background policies, notification presentation, and lock-screen layouts vary across vendor-customized ROMs and require separate physical-device verification.
 
 ---
@@ -108,7 +108,7 @@ When validating on a physical Android phone:
 1. **Start & Pair**: Launch Bridge, connect your MCP harness, generate a pairing code, install the main APK, and complete pairing.
 2. **Verify Default-Deny**: Before enabling any tool toggles, verify `phone_status` succeeds (exempt from tool toggles) while `phone_location`, `phone_ui`, etc. return `CAPABILITY_DENIED`.
 3. **System Grants & Tools**: Enable desired tools, Accessibility, precise/all-time location, and notifications; on Android 15 or vendor ROMs, allow the system launcher (e.g., `com.android.launcher3` or vendor launcher) and `com.android.systemui` when window checks report `APP_DENIED`.
-4. **Demo App Round-Trip**: Install `demo-debug.apk`, grant read + operate access, and drive: `phone_open_app` → `phone_ui` → `phone_input` → `phone_tap` → `phone_ui` verification.
+4. **Demo App Round-Trip**: Build or download `demo-debug.apk` from CI artifacts, or substitute a built-in app such as Calculator. Grant read + operate access and run `phone_open_app` → `phone_ui` → `phone_input` → `phone_tap` → `phone_ui`.
 5. **Security Boundary Checks**: Switch to an unauthorized app, open a soft keyboard, or view a password/secure screen and confirm screenshots and taps are blocked.
 6. **Instant Pauses**: Tap **Pause operations** in the notification shade (reads continue, actions fail) and **Pause all** (everything except `phone_status` fails).
 7. **Network Handoff & Anti-Replay**: Drop Wi-Fi or switch to cellular mid-request and verify incomplete actions are not replayed after reconnect.
@@ -127,7 +127,7 @@ When validating on a physical Android phone:
 
 ---
 
-## 6. Versioned Regression Notes (0.2.0 – 0.3.1-pre.1 Highlights)
+## 6. Versioned Regression Notes (0.2.0 – 0.4.0 Highlights)
 
 - **0.2.0 Native Views UI** ([ANDROID-UI-EN.md](ANDROID-UI-EN.md)): Verified on dedicated API 35 emulator across 3 permission groups (atomic batching, multi-select across search/rotation, **Enable all listed apps** scope, system settings refresh), 6 frontend behavior groups, `AppUpdatesTest` / `AppUpdateUiTest` (mocked release feed, rotation dedup, foreground-deferred prompts, constrained repo URLs), 8 viewport/font/landscape/IME layout configurations (`411dp` light/dark, `320x640dp` font 1/1.5/2, `640x360dp` font 1/2, expanded search keyboard), and touch/remove-animation motion checks.
 - **0.3.0 Local Unlock (`test:android:unlock`)**: Verified on AOSP API 35 for system-dismiss, numeric PIN, text password, and 3x3 pattern via live MCP, default-deny & standalone toggle isolation, encrypted local storage, intersecting third-party overlay rejection prior to entry, and persistent retry blocking after failure/cancellation. Real-device HyperOS 3.0.307 tests on Redmi K70 (up to `0.3.0-pre.5`) revealed vendor keyguard layouts (`back_control_missing` / `cancel_button` empty-input control) requiring MIUI auto-confirm layout compatibility (`back_button` / `cancel_button` + `delete_button` checks); AOSP emulator and JVM unit tests cover those models/executors, while physical vendor ROMs still need on-device verification.
@@ -135,3 +135,5 @@ When validating on a physical Android phone:
 - **Tool Call Status & Live Updates**: Verified via `ToolCallStatusTest`, `ToolCallNotificationTest`, `NotificationSystemUiTest` (disabling only **Phone Bridge connection** keeps service running and clears **Tool call status** 5 seconds after last call), and `NotificationPermissionTest` across API 35, 36, and 36.1.
 - **QR Pairing & Distribution Smoke**: Verified ANSI QR reconstruction via `npx tsx scripts/generate-qr-camera-fixture.ts /tmp/phone-bridge-qr-camera.png` and emulator `-camera-back imagefile:<abs-path>` → Camera2 YUV → ZXing → `MainActivity` confirmation dialog (`PairingQrUiTest#cameraImageQrReturnsToTheSameConfirmationFlow`), plus isolated standalone binary and Docker Compose smoke tests. UI layout visual dumps can be reproduced on an unpaired dedicated emulator via `FrontendInteractionTest#captureUnpairedScreensForVisualReview` (`-e permissionUiTest true -e captureUi true`).
 - **Background Clipboard & Bounded Media (`test:android:data`)**: Verified on API 35 (`0.3.1-pre.1`) via `ClipboardTest` (foreground native vs. background UID 2000 Shizuku reads, 10,000-unit truncation, non-text URI refusal, lock-screen denial, `CLIPBOARD_UNAVAILABLE` on null) and `MediaReadTest` / `MediaContentTest` (synthetic PNG/HEIC/MP4 byte-for-byte via `MediaStore` and MCP image/resource blocks, exact cap and oversize rejection, MIME checks, and pause/cancel enforcement).
+- **Compound Gestures, Batching & Compact Targeting (`0.3.1-pre.2` – `0.4.0`)**: Bridge suites, Android JVM suites, and emulator tests cover `phone_gesture` continuous drags/multi-point paths/two-finger pinch with safe lift on abort, `phone_batch` 1–8 step sequence/parallel reads within the 10 MiB result cap, `compact: true` payloads, and `target` + `waitMs` control waiting.
+- **Access Modes, Shared Shizuku Helper & Recent Fixes (`0.3.1-pre.3` – `0.4.0`)**: `Checks` run `50073518312` passes 7/7 jobs, covering Allowlist/Blocklist/YOLO switches, live permission refresh after returning from system settings, and API 35 stale notification timeout cancellation across API 35, 36, and 36.1, plus shared Shizuku helper reuse with 15 s idle exit, unbind cleanup, and post-swipe Shizuku keypad verification fallback on API 35.
