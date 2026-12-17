@@ -1,5 +1,6 @@
 package io.github.hsd221.phonebridge
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.KeyguardManager
 import android.app.UiAutomation
 import android.content.ComponentName
@@ -346,10 +347,10 @@ class ShizukuUnlockTest {
                 it.findAccessibilityNodeInfosByViewId("com.android.systemui:id/pinEntry").any { node -> node.refresh() && node.isVisibleToUser } }
     private fun pinField() = pinRoot()?.findAccessibilityNodeInfosByViewId("com.android.systemui:id/pinEntry")
         ?.singleOrNull { it.refresh() && it.isVisibleToUser }
-    private suspend fun localUnlock(): JSONObject {
+    private suspend fun localUnlock(onReveal: (RevealPhase) -> Unit = {}): JSONObject {
         val originalFlags = withContext(Dispatchers.Main) { PhoneAccessibilityService.instance!!.serviceInfo.flags }
         return withContext(Dispatchers.Main) {
-            try { LocalUnlocker(context, prefs).unlock {} }
+            try { LocalUnlocker(context, prefs, onReveal).unlock {} }
             finally {
                 assertEquals("Unlock retained temporary accessibility flags", originalFlags, PhoneAccessibilityService.instance!!.serviceInfo.flags)
             }
@@ -447,6 +448,27 @@ class ShizukuUnlockTest {
 
             setSystemCredential(pin)
             sleepAndLock()
+            var swipes = 0
+            val loseWindows: (RevealPhase) -> Unit = { phase ->
+                if (phase == RevealPhase.AFTER_SWIPE) {
+                    swipes++
+                    // 模拟上滑后无障碍取不到新窗口。解锁流程结束时应恢复原服务标志。
+                    val service = PhoneAccessibilityService.instance!!
+                    service.serviceInfo = service.serviceInfo.apply {
+                        flags = flags and AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS.inv()
+                    }
+                    assertTrue("Synthetic window loss was not reproduced", service.windows.isEmpty())
+                }
+            }
+            val revealed = localUnlock(loseWindows)
+            assertEquals(1, swipes)
+            assertEquals("shizuku", revealed.getString("path"))
+            assertFalse(keyguard.isKeyguardLocked)
+            assertFalse(keyguard.isDeviceLocked)
+            assertFalse(store.retryBlocked)
+            note("PASS: Shizuku independently verified the PIN keypad after accessibility lost its window list.")
+
+            sleepAndLock()
             revealPin()
             shell("input keyevent KEYCODE_1")
             eventually("Synthetic partial PIN did not settle") { pinField()?.text?.isNotEmpty() == true }
@@ -503,6 +525,17 @@ class ShizukuUnlockTest {
             assertFalse("Synthetic recovery must unlock before stopping Shizuku", keyguard.isDeviceLocked)
             shell("(sleep 1; kill $serverPid) </dev/null >/dev/null 2>&1 &")
             eventually("Shizuku server did not stop") { !ShizukuSupport(context).status().optBoolean("running") }
+            sleepAndLock()
+            swipes = 0
+            val missing = try { localUnlock(loseWindows); null } catch (failure: ToolFailure) { failure }
+            assertEquals("UNLOCK_UI_UNAVAILABLE", missing?.code)
+            assertEquals(1, swipes)
+            assertFalse(missing!!.outcomeUnknown)
+            assertFalse(UnlockDiagnostics.snapshot()!!.getBoolean("credentialAttempted"))
+            assertFalse(store.retryBlocked)
+            assertTrue(keyguard.isDeviceLocked)
+            note("PASS: without either verified window list, no credential is attempted.")
+
             sleepAndLock()
             val fallback = localUnlock()
             assertEquals("Disconnected Shizuku did not select accessibility", "local_credential", fallback.getString("path"))

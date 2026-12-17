@@ -108,6 +108,7 @@ internal class ShizukuCredentialInput private constructor(
         if (reason != null) UnlockDiagnostics.refused(reason)
         when (result) {
             ShellUnlockResult.UNSUPPORTED -> throw ToolFailure("UNLOCK_UNSUPPORTED", text(R.string.err_unlock_unsupported))
+            ShellUnlockResult.UI_UNAVAILABLE -> throw ToolFailure("UNLOCK_UI_UNAVAILABLE", text(R.string.err_unlock_keyboard_missing))
             ShellUnlockResult.USER_REQUIRED -> throw ToolFailure("USER_UNLOCK_REQUIRED", text(R.string.err_lock_input_unverified))
             else -> throw ToolFailure("UNLOCK_INTERRUPTED", text(R.string.err_keyguard_shizuku_changed))
         }

@@ -21,6 +21,20 @@ class LocalCredentialInputTest {
         override fun close() { closes++ }
     }
 
+    @Test fun onlyMissingControlsAfterOneSwipeCanUseIndependentWindowVerification() {
+        assertEquals(BouncerState.NOT_OBSERVED, BouncerState.NOT_OBSERVED.afterReveal(swiped = true, shizukuEnabled = true))
+        for (swiped in listOf(false, true)) for (enabled in listOf(false, true)) {
+            assertEquals(BouncerState.UNLOCKED, BouncerState.UNLOCKED.afterReveal(swiped, enabled))
+            assertEquals(BouncerState.VISIBLE, BouncerState.VISIBLE.afterReveal(swiped, enabled))
+            for (state in listOf(BouncerState.UNVERIFIED, BouncerState.NOT_OBSERVED)) {
+                if (state == BouncerState.NOT_OBSERVED && swiped && enabled) continue
+                val failure = assertThrows(ToolFailure::class.java) { state.afterReveal(swiped, enabled) }
+                assertEquals("UNLOCK_UI_UNAVAILABLE", failure.code)
+                assertFalse(failure.outcomeUnknown)
+            }
+        }
+    }
+
     @Test fun availablePreferredInputIsRetainedWithoutFallbackOrCredentialAction() = runBlocking {
         val input = Input()
         var fallbacks = 0
@@ -62,7 +76,7 @@ class LocalCredentialInputTest {
     }
 
     @Test fun safetyRefusalsClosePreferredWithoutFallback() {
-        for (code in listOf("USER_UNLOCK_REQUIRED", "UNLOCK_UNSUPPORTED", "UNLOCK_INTERRUPTED")) {
+        for (code in listOf("USER_UNLOCK_REQUIRED", "UNLOCK_UNSUPPORTED", "UNLOCK_UI_UNAVAILABLE", "UNLOCK_INTERRUPTED")) {
             val refusal = ToolFailure(code, "synthetic refusal")
             val input = Input { throw refusal }
             var fallbacks = 0

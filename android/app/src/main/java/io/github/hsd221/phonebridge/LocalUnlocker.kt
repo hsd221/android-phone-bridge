@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
@@ -23,6 +24,19 @@ import kotlin.coroutines.resume
 
 internal enum class RevealPhase { WAKE_READY, BEFORE_SWIPE, AFTER_SWIPE, FOUND_BOUNCER }
 
+private fun missingBouncer(): Nothing = throw ToolFailure("UNLOCK_UI_UNAVAILABLE", text(R.string.err_unlock_keyboard_missing))
+
+internal enum class BouncerState {
+    UNLOCKED, VISIBLE, UNVERIFIED, NOT_OBSERVED;
+
+    // 只有上滑后始终没看到验证控件，才可交给 Shizuku 的独立窗口列表预检。
+    fun afterReveal(swiped: Boolean, shizukuEnabled: Boolean): BouncerState = when (this) {
+        UNLOCKED, VISIBLE -> this
+        UNVERIFIED -> missingBouncer()
+        NOT_OBSERVED -> if (swiped && shizukuEnabled) this else missingBouncer()
+    }
+}
+
 /** All credential handling stays inside the APK; remote tools cannot inspect this tree. */
 class LocalUnlocker internal constructor(
     private val context: Context,
@@ -36,7 +50,6 @@ class LocalUnlocker internal constructor(
                 .put("keyguardLocked", keyguard.isKeyguardLocked).put("deviceLocked", keyguard.isDeviceLocked)
                 .put("secure", keyguard.isDeviceSecure).put("userUnlocked", context.getSystemService(UserManager::class.java).isUserUnlocked)
         }
-        private val keyguardPackages = setOf("com.android.systemui", "com.android.keyguard")
     }
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
     private val store = LocalUnlockStore(context)
@@ -45,7 +58,15 @@ class LocalUnlocker internal constructor(
         var activity: UnlockActivity? = null
         var input: LocalCredentialInput? = null
         var accessibilityInfo: Pair<PhoneAccessibilityService, Int>? = null
-        fun checkAccess() { ensure(); prefs.policy().requireTool("phone_unlock"); activity?.ensureNotCancelled() }
+        fun checkAccess() {
+            ensure()
+            prefs.policy().requireTool("phone_unlock")
+            activity?.ensureNotCancelled()
+            val original = accessibilityInfo?.first
+            if (original != null && PhoneAccessibilityService.instance !== original) {
+                throw ToolFailure("ACCESSIBILITY_UNAVAILABLE", text(R.string.err_accessibility_required))
+            }
+        }
         checkAccess()
         UnlockDiagnostics.begin()
         var attempted = false
@@ -64,6 +85,7 @@ class LocalUnlocker internal constructor(
                 flags = flags or AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
             }
             val credential: UnlockCredential
+            val bouncer: BouncerState
             if (context.getSystemService(PowerManager::class.java).isInteractive && bouncerPresent(accessibility)) {
                 // Opening a show-when-locked activity can hide an existing bouncer
                 // and clear a user's partial entry. Do not disturb that surface.
@@ -71,8 +93,7 @@ class LocalUnlocker internal constructor(
                 val root = systemRoot(accessibility, allowInputMethod = credential.kind == UnlockKind.PASSWORD) ?: unsupported()
                 if (entry(root, credential.kind) == null) unsupported()
                 UnlockDiagnostics.stage(UnlockDiagnostics.Stage.WAITING_FOR_BOUNCER)
-                onReveal(RevealPhase.FOUND_BOUNCER)
-                checkAccess()
+                bouncer = BouncerState.VISIBLE
             } else {
                 // OEMs can cancel a system-dismiss request while hiding its bouncer.
                 // Configured local credentials use the verified reveal path directly;
@@ -91,8 +112,11 @@ class LocalUnlocker internal constructor(
                 }
                 credential = store.read()
                     ?: throw ToolFailure("USER_UNLOCK_REQUIRED", text(R.string.err_local_credential_required))
-                awaitBouncer(accessibility, opened, credential.kind, ::checkAccess) ?: return success("system")
+                bouncer = awaitBouncer(accessibility, opened, credential.kind, ::checkAccess)
+                if (bouncer == BouncerState.UNLOCKED) return success("system")
             }
+            if (bouncer == BouncerState.VISIBLE) onReveal(RevealPhase.FOUND_BOUNCER)
+            checkAccess()
             UnlockDiagnostics.stage(UnlockDiagnostics.Stage.PREFLIGHT)
             val prepared = prepareCredentialInput(
                 openPreferred = { if (prefs.shizukuEnabled) ShizukuCredentialInput.open(context, ::checkAccess) else null },
@@ -101,12 +125,14 @@ class LocalUnlocker internal constructor(
                 // A disconnected preparation may have taken time. Always acquire
                 // a fresh system surface before the accessibility fallback.
                 fallbackPreflight = {
-                    val fresh = systemRoot(accessibility, credential.kind == UnlockKind.PASSWORD) ?: unsupported()
+                    val fresh = systemRoot(accessibility, credential.kind == UnlockKind.PASSWORD)
+                        ?: if (bouncer == BouncerState.NOT_OBSERVED) missingBouncer() else unsupported()
                     preflight(fresh, credential)
                 },
             )
             input = prepared.input
             val pinSubmission = prepared.submission
+            if (bouncer == BouncerState.NOT_OBSERVED) onReveal(RevealPhase.FOUND_BOUNCER)
             checkAccess()
             store.beginAttempt()
             attempted = true
@@ -158,52 +184,52 @@ class LocalUnlocker internal constructor(
     }
 
     private val ui = KeyguardUi(context)
+    private fun keyguardWindows(accessibility: PhoneAccessibilityService): List<AccessibilityWindowInfo> {
+        // 唤醒窗口退出和系统键盘出现时，窗口变更通知可能晚于手势完成回调。
+        if (Build.VERSION.SDK_INT >= 33) accessibility.clearCache()
+        return accessibility.windows
+    }
     private fun systemRoot(accessibility: PhoneAccessibilityService, allowInputMethod: Boolean = false) =
-        ui.systemRoot(accessibility.windows, allowInputMethod)
+        ui.systemRoot(keyguardWindows(accessibility), allowInputMethod)
     private fun node(root: AccessibilityNodeInfo, id: String) = ui.node(root, id)
     private fun entry(root: AccessibilityNodeInfo, kind: UnlockKind) = ui.entry(root, kind)
 
-    private suspend fun waitForBouncer(accessibility: PhoneAccessibilityService, kind: UnlockKind, timeoutMs: Long, ensure: () -> Unit): AccessibilityNodeInfo? {
+    private suspend fun waitForBouncer(accessibility: PhoneAccessibilityService, kind: UnlockKind, timeoutMs: Long, ensure: () -> Unit): BouncerState {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
-        while (SystemClock.elapsedRealtime() < deadline) {
+        var state = BouncerState.NOT_OBSERVED
+        while (true) {
             ensure()
-            if (!keyguard.isKeyguardLocked && !keyguard.isDeviceLocked) return null
-            systemRoot(accessibility, allowInputMethod = kind == UnlockKind.PASSWORD)?.let { root -> if (entry(root, kind) != null) return root }
-            delay(100)
-        }
-        return null
-    }
-
-    private fun bouncerPresent(accessibility: PhoneAccessibilityService): Boolean = accessibility.windows.any { window ->
-        if (window.displayId != Display.DEFAULT_DISPLAY) return@any false
-        val root = window.root ?: return@any false
-        val owner = root.packageName?.toString() ?: return@any false
-        if (owner !in keyguardPackages) return@any false
-        // Inspect identifiers only. Never read a credential field's text here.
-        listOf("pinEntry", "passwordEntry", "lockPatternView").any { id ->
-            root.findAccessibilityNodeInfosByViewId("$owner:id/$id").any { it.isVisibleToUser }
+            if (!keyguard.isKeyguardLocked && !keyguard.isDeviceLocked) return BouncerState.UNLOCKED
+            val windows = keyguardWindows(accessibility)
+            val root = ui.systemRoot(windows, allowInputMethod = kind == UnlockKind.PASSWORD)
+            if (root != null && entry(root, kind) != null) return BouncerState.VISIBLE
+            // 曾看见未通过校验的控件，后续空快照不能把它变回“没看见”。
+            if (state == BouncerState.NOT_OBSERVED && (root != null || ui.bouncerPresent(windows))) state = BouncerState.UNVERIFIED
+            val remaining = deadline - SystemClock.elapsedRealtime()
+            if (remaining <= 0) return state
+            delay(minOf(100, remaining))
         }
     }
 
-    private suspend fun awaitBouncer(accessibility: PhoneAccessibilityService, activity: UnlockActivity, kind: UnlockKind, ensure: () -> Unit): AccessibilityNodeInfo? {
+    private fun bouncerPresent(accessibility: PhoneAccessibilityService) = ui.bouncerPresent(keyguardWindows(accessibility))
+
+    private suspend fun awaitBouncer(accessibility: PhoneAccessibilityService, activity: UnlockActivity, kind: UnlockKind, ensure: () -> Unit): BouncerState {
         UnlockDiagnostics.stage(UnlockDiagnostics.Stage.WAITING_FOR_BOUNCER)
-        waitForBouncer(accessibility, kind, 1500, ensure)?.let { root ->
-            onReveal(RevealPhase.FOUND_BOUNCER); ensure(); return root
-        }
-        ensure()
-        if (!keyguard.isKeyguardLocked && !keyguard.isDeviceLocked) return null
+        val initial = waitForBouncer(accessibility, kind, 1500, ensure)
+        if (initial == BouncerState.VISIBLE || initial == BouncerState.UNLOCKED) return initial
         if (UnlockActivity.dismissStatus == "cancelled") throw ToolFailure("USER_UNLOCK_REQUIRED", text(R.string.err_system_unlock_cancelled))
         // Existing controls may belong to another lock method or be obstructed. A
         // swipe could submit a partial pattern, so never swipe in that state.
-        if (bouncerPresent(accessibility)) unsupported()
+        if (initial == BouncerState.UNVERIFIED || bouncerPresent(accessibility)) unsupported()
 
         // Some OEMs wake the phone without showing credentials in response to
         // requestDismissKeyguard. Remove our helper, then reveal the real keyguard.
         activity.releaseToKeyguard()
         delay(300)
         ensure()
-        if (!keyguard.isKeyguardLocked && !keyguard.isDeviceLocked) return null
-        if (!bouncerPresent(accessibility) && awaitRevealWindow(accessibility, ensure)) {
+        if (!keyguard.isKeyguardLocked && !keyguard.isDeviceLocked) return BouncerState.UNLOCKED
+        val reveal = awaitRevealWindow(accessibility, ensure)
+        if (reveal) {
             onReveal(RevealPhase.BEFORE_SWIPE)
             ensure()
             val bounds = revealBounds(accessibility)
@@ -217,11 +243,7 @@ class LocalUnlocker internal constructor(
             onReveal(RevealPhase.AFTER_SWIPE)
             ensure()
         }
-        val root = waitForBouncer(accessibility, kind, 4000, ensure)
-        if (!keyguard.isKeyguardLocked && !keyguard.isDeviceLocked) return null
-        if (root == null) throw ToolFailure("UNLOCK_UI_UNAVAILABLE", text(R.string.err_unlock_keyboard_missing))
-        onReveal(RevealPhase.FOUND_BOUNCER); ensure()
-        return root
+        return waitForBouncer(accessibility, kind, 4000, ensure).afterReveal(reveal, prefs.shizukuEnabled)
     }
 
     private suspend fun awaitRevealWindow(accessibility: PhoneAccessibilityService, ensure: () -> Unit): Boolean {
@@ -244,16 +266,16 @@ class LocalUnlocker internal constructor(
     }
 
     private fun revealBounds(accessibility: PhoneAccessibilityService): Rect {
-        if (!keyguard.isKeyguardLocked || !keyguard.isDeviceLocked || !context.getSystemService(PowerManager::class.java).isInteractive || bouncerPresent(accessibility)) {
+        val windows = keyguardWindows(accessibility).filter { it.displayId == Display.DEFAULT_DISPLAY }
+        if (!keyguard.isKeyguardLocked || !keyguard.isDeviceLocked || !context.getSystemService(PowerManager::class.java).isInteractive || ui.bouncerPresent(windows)) {
             throw ToolFailure("UNLOCK_INTERRUPTED", text(R.string.err_keyguard_reveal_stopped))
         }
         val metrics = accessibility.resources.displayMetrics
-        val windows = accessibility.windows.filter { it.displayId == Display.DEFAULT_DISPLAY }
         val target = windows.firstOrNull { window ->
             val root = window.root ?: return@firstOrNull false
             val owner = root.packageName?.toString() ?: return@firstOrNull false
             val bounds = Rect().also(window::getBoundsInScreen)
-            owner in keyguardPackages && root.isVisibleToUser && window.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY &&
+            owner in ui.keyguardPackages && root.isVisibleToUser && window.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY &&
                 bounds.width() >= metrics.widthPixels * .8f && bounds.height() >= metrics.heightPixels * .8f
         } ?: throw ToolFailure("UNLOCK_UNSUPPORTED", text(R.string.err_keyguard_wallpaper_unverified))
         val owner = target.root?.packageName?.toString() ?: unsupported()
@@ -266,7 +288,7 @@ class LocalUnlocker internal constructor(
         )
         if (windows.any { window ->
                 window.layer > target.layer && Rect.intersects(swipeBounds, Rect().also(window::getBoundsInScreen)) &&
-                    window.root?.packageName?.toString() !in keyguardPackages
+                    window.root?.packageName?.toString() !in ui.keyguardPackages
             }) throw ToolFailure("UNLOCK_UNSUPPORTED", text(R.string.err_keyguard_swipe_obstructed))
         return bounds
     }

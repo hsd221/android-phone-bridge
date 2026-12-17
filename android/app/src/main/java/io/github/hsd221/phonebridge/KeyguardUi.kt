@@ -12,7 +12,18 @@ import android.view.accessibility.AccessibilityWindowInfo
 /** The same trust, overlap and empty-entry checks protect both local input transports. */
 internal class KeyguardUi(private val context: Context) {
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
-    private val keyguardPackages = setOf("com.android.systemui", "com.android.keyguard")
+    val keyguardPackages = setOf("com.android.systemui", "com.android.keyguard")
+    fun bouncerPresent(windows: List<AccessibilityWindowInfo>): Boolean = windows.any { window ->
+        if (window.displayId != Display.DEFAULT_DISPLAY) return@any false
+        val root = window.root ?: return@any false
+        val owner = root.packageName?.toString() ?: return@any false
+        if (owner !in keyguardPackages) return@any false
+        // 只看控件标识和可见性。即使控件被禁用或遮挡，也不能视作键盘不存在。
+        listOf("pinEntry", "passwordEntry", "lockPatternView").any { id ->
+            root.findAccessibilityNodeInfosByViewId("$owner:id/$id").any { it.isVisibleToUser }
+        }
+    }
+
     fun systemRoot(windows: List<AccessibilityWindowInfo>, allowInputMethod: Boolean = false): AccessibilityNodeInfo? {
         if (!keyguard.isKeyguardLocked || !context.getSystemService(PowerManager::class.java).isInteractive) return null
         // UnlockActivity wakes the device and, without a local credential, lets

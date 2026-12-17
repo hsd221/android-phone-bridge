@@ -76,7 +76,7 @@ class ShizukuUnlockService(private val context: Context) : ILocalKeyguard.Stub()
         submission = null
         val mode = UnlockKind.entries.getOrNull(kind) ?: return@guarded ShellUnlockResult.UNSUPPORTED
         this.kind = mode
-        submission = ui.preflight(root(mode), mode)
+        submission = ui.preflight(root(mode, preflight = true), mode)
         prepared = true
         when (submission) {
             PinSubmission.EXPLICIT_ENTER -> ShellUnlockResult.PIN_EXPLICIT
@@ -168,7 +168,7 @@ class ShizukuUnlockService(private val context: Context) : ILocalKeyguard.Stub()
 
     @Synchronized override fun reason(): Int = if (authorized()) lastReason.ordinal else UnlockDiagnostics.Reason.NONE.ordinal
 
-    private fun root(mode: UnlockKind): AccessibilityNodeInfo {
+    private fun root(mode: UnlockKind, preflight: Boolean = false): AccessibilityNodeInfo {
         if (!keyguard.isKeyguardLocked || !keyguard.isDeviceLocked) throw ToolFailure("UNLOCK_INTERRUPTED", text(R.string.err_keyguard_state_changed))
         val client = automation ?: throw ToolFailure("SHIZUKU_UNAVAILABLE", text(R.string.err_shizuku_input_unavailable))
         if (Build.VERSION.SDK_INT >= 34) {
@@ -183,8 +183,12 @@ class ShizukuUnlockService(private val context: Context) : ILocalKeyguard.Stub()
                 interaction.getMethod("clearCache", Int::class.javaPrimitiveType).invoke(instance, connectionId)
             }
         }
-        return ui.systemRoot(client.windows, mode == UnlockKind.PASSWORD)
-            ?: throw ToolFailure("UNLOCK_INTERRUPTED", text(R.string.err_keyguard_window_unavailable))
+        val windows = client.windows
+        ui.systemRoot(windows, mode == UnlockKind.PASSWORD)?.let { return it }
+        if (preflight && !ui.bouncerPresent(windows)) {
+            throw ToolFailure("UNLOCK_UI_UNAVAILABLE", text(R.string.err_unlock_keyboard_missing))
+        }
+        throw ToolFailure("UNLOCK_INTERRUPTED", text(R.string.err_keyguard_window_unavailable))
     }
 
     private fun tap(node: AccessibilityNodeInfo): Int {
@@ -220,6 +224,7 @@ class ShizukuUnlockService(private val context: Context) : ILocalKeyguard.Stub()
             when (failure.code) {
                 "USER_UNLOCK_REQUIRED" -> ShellUnlockResult.USER_REQUIRED
                 "UNLOCK_UNSUPPORTED" -> ShellUnlockResult.UNSUPPORTED
+                "UNLOCK_UI_UNAVAILABLE" -> ShellUnlockResult.UI_UNAVAILABLE
                 "SHIZUKU_UNAVAILABLE" -> ShellUnlockResult.UNAVAILABLE
                 else -> ShellUnlockResult.INTERRUPTED
             }
@@ -245,4 +250,5 @@ internal object ShellUnlockResult {
     const val UNSUPPORTED = -2
     const val USER_REQUIRED = -3
     const val INTERRUPTED = -4
+    const val UI_UNAVAILABLE = -5
 }
