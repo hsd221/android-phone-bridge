@@ -116,6 +116,7 @@ class ToolCallNotifications(private val context: Context, private val prefs: Bri
     private val handler = Handler(Looper.getMainLooper())
     private val render = Runnable { refresh() }
     private var nextUpdate = 0L
+    private var postedWithTimeout = false
 
     fun begin(id: String, tool: String, running: Boolean = false) {
         calls.begin(id, tool, running)
@@ -140,6 +141,7 @@ class ToolCallNotifications(private val context: Context, private val prefs: Bri
         nextUpdate = 0L
         calls.clear()
         manager.cancel(BridgeNotificationChannels.TOOL_CALL_ID)
+        postedWithTimeout = false
     }
 
     fun refresh() {
@@ -176,7 +178,13 @@ class ToolCallNotifications(private val context: Context, private val prefs: Bri
             builder.setRequestPromotedOngoing(true).setShortCriticalText(headline.chip(context))
         }
         // Notification permission can be revoked while a call is running; this must not fail that call.
-        try { manager.notify(BridgeNotificationChannels.TOOL_CALL_ID, builder.build()) }
-        catch (_: SecurityException) { android.util.Log.w("ToolCallNotifications", "Notification permission unavailable") }
+        try {
+            // Android 15 及更早版本更新同一 ID 时可能保留旧定时器，切回执行中时先撤掉已发布的摘要。
+            if (Build.VERSION.SDK_INT < 36 && postedWithTimeout && remaining == null) {
+                manager.cancel(BridgeNotificationChannels.TOOL_CALL_ID)
+            }
+            manager.notify(BridgeNotificationChannels.TOOL_CALL_ID, builder.build())
+            postedWithTimeout = remaining != null
+        } catch (_: SecurityException) { android.util.Log.w("ToolCallNotifications", "Notification permission unavailable") }
     }
 }

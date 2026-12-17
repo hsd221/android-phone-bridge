@@ -114,9 +114,15 @@ class ToolCallNotificationTest {
         assertTrue("Completed notice needs reading time and automatic expiry", remaining in 3500L..5000L)
         instrumentation.runOnMainSync { notifications.begin("next", "phone_back") }
         eventually("A new call did not replace the summary") { taskText()?.contains("phone_back") == true }
+        assertTrue("Starting a new call lost the previous summary",
+            requireNotNull(task()).extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString()
+                .contains(context.getString(R.string.call_finished, "phone_ui")))
         Thread.sleep(remaining)
         assertTrue("Old timeout hid an active call", taskText()?.contains("phone_back") == true)
         instrumentation.runOnMainSync { notifications.finish("next") }
+        eventually("The new call did not get its own completion summary") {
+            taskText() == context.getString(R.string.call_finished, "phone_back")
+        }
         eventually("Idle task notification was not removed") { task() == null }
         assertTrue("Task completion must not cancel the connection notification", connectionPresent())
     }
