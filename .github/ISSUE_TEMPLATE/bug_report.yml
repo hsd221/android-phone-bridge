@@ -1,0 +1,65 @@
+name: Bug Report / 问题反馈
+description: Report a bug or device/ROM compatibility issue / 反馈 Bug 或机型系统兼容问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Checks / 提交前确认
+      options:
+        - label: Not a security vulnerability (use Security → Advisories for security issues) / 非安全漏洞
+          required: true
+        - label: All tokens, pairing codes, and sensitive logs removed / 已隐去令牌、配对码与敏感日志
+          required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Bridge Deployment / 部署方式
+      options:
+        - Docker Compose / GHCR
+        - Standalone binary
+        - Source build
+        - Android app only
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Bridge & APK Version / 版本号
+      placeholder: "Bridge 0.4.0 / APK 0.4.0"
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS, Phone Model & ROM / 宿主机系统、手机型号与 ROM
+      placeholder: "Ubuntu 24.04 + Redmi K70, HyperOS 3 / Android 15"
+    validations:
+      required: true
+  - type: dropdown
+    id: shizuku
+    attributes:
+      label: Shizuku
+      options:
+        - Not enabled / 未开启
+        - Enabled & authorized / 已开启并授权
+        - Enabled, not connected / 已开启但未连上
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Reproduction Steps & Error / 复现步骤与报错信息
+      placeholder: |
+        1. ...
+        2. ...
+        Expected / 预期:
+        Actual / 实际:
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted Logs / 脱敏日志
+      render: text

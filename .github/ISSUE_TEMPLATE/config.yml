@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security Vulnerability / 安全漏洞私密上报
+    url: https://github.com/hsd221/android-phone-bridge/security/advisories/new
+    about: Report security vulnerabilities privately instead of opening a public issue. / 安全问题请走私密漏洞上报，勿在公开 Issue 披露。

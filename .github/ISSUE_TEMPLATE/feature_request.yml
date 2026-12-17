@@ -1,0 +1,18 @@
+name: Feature Request / 功能建议
+description: Propose a new tool, UX improvement, or doc update / 提出新能力、体验优化或文档建议
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Use Case / 使用场景
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Behavior / 期望方案
+      description: Keep in mind the project's non-root and default-deny boundaries. / 请兼顾项目免 Root 与默认拒绝的安全边界。
+    validations:
+      required: true
