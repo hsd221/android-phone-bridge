@@ -1,6 +1,7 @@
 package io.github.hsd221.phonebridge
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityService
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -312,18 +313,25 @@ class PermissionManagementTest {
     }
 
     @Test fun systemGrantsRefreshOnReturnAndToolChannelIsIndependentOfConnectionChannel() {
+        val automation = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity {
                 assertTrue(it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
                 it.findViewById<android.view.View>(R.id.nav_settings).performClick()
                 assertTrue(it.findViewById<TextView>(R.id.system_autostart_status).text.contains("需手动确认"))
+                assertTrue(it.findViewById<android.view.View>(R.id.tool_notification_settings).performClick())
             }
-            scenario.moveToState(Lifecycle.State.CREATED)
+            // 通过真实的系统设置页面让主界面退到后台，确认已停止后再改变授权。
+            eventually("System notification settings did not cover the main screen") {
+                scenario.state == Lifecycle.State.CREATED && automation.rootInActiveWindow?.packageName?.toString() == "com.android.settings"
+            }
             listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION,
                 Manifest.permission.ACCESS_BACKGROUND_LOCATION, Manifest.permission.POST_NOTIFICATIONS).forEach { permission ->
                 assertEquals("", shell("pm grant ${context.packageName} $permission").trim())
             }
-            scenario.moveToState(Lifecycle.State.RESUMED)
+            assertEquals(Lifecycle.State.CREATED, scenario.state)
+            assertTrue(automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK))
+            eventually("Main screen did not resume after leaving system settings") { scenario.state == Lifecycle.State.RESUMED }
             eventually("System grants were not refreshed after returning") {
                 var refreshed = false
                 scenario.onActivity {
