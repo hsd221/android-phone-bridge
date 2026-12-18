@@ -20,7 +20,7 @@
 
 ## 关键技术细节
 
-三种部署形态共用同一份 Bridge 代码：Docker 多阶段构建剔除开发依赖，以非 Root 用户运行并将配置与身份写入外部数据卷；单文件程序使用 Node.js 22 SEA，将 CLI 与依赖打包为 CommonJS 后注入对应平台的 Node 运行时。`ws` 可选原生加速模块统一走 JavaScript 回退，不从磁盘动态加载插件。`scripts/package-binary.mjs` 要求本机运行 Node.js 22，构建当前平台的可执行文件；分发工作流（手动触发或推送 `v*` 标签）覆盖 Linux x64/arm64 与 Windows x64，并将三平台二进制、OCI 镜像包及校验和上传至 Actions，同时推送多架构镜像至 `ghcr.io/hsd221/android-phone-bridge`（不会自动创建 Release）。
+三种部署形态共用同一份 Bridge 代码：Docker 多阶段构建剔除开发依赖，以非 Root 用户运行并将配置与身份写入外部数据卷；单文件程序使用 Node.js 22 SEA，将 CLI 与依赖打包为 CommonJS 后注入对应平台的 Node 运行时。`ws` 可选原生加速模块统一走 JavaScript 回退，不从磁盘动态加载插件。`scripts/package-binary.mjs` 要求本机运行 Node.js 22，构建当前平台的可执行文件；分发工作流（`.github/workflows/distribution.yml`）在手动触发时构建 Linux x64/arm64 与 Windows x64 单文件及多架构容器镜像，推送 `v*` 标签时额外在受保护 `release` 环境中完成 Android Release APK 签名、推送多架构镜像至 `ghcr.io/hsd221/android-phone-bridge`，并自动创建 GitHub Release 草稿上传 APK、三平台单文件与离线容器归档 `phone-bridge-container.tar`。
 
 `QrScannerActivity` 通过 Camera2 获取预览与 YUV 图像流，仅将亮度平面传入 ZXing `QRCodeReader` 解码并限制频次，退出或退至后台即关闭相机，不引入额外相机框架或模型文件。二维码经 `PairingPayload` 校验后，在 `MainActivity` 弹出地址确认框并复用常规配对流程。
 
