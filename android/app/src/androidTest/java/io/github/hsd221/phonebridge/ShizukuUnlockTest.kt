@@ -347,7 +347,7 @@ class ShizukuUnlockTest {
                 it.findAccessibilityNodeInfosByViewId("com.android.systemui:id/pinEntry").any { node -> node.refresh() && node.isVisibleToUser } }
     private fun pinField() = pinRoot()?.findAccessibilityNodeInfosByViewId("com.android.systemui:id/pinEntry")
         ?.singleOrNull { it.refresh() && it.isVisibleToUser }
-    private suspend fun localUnlock(onReveal: (RevealPhase) -> Unit = {}): JSONObject {
+    private suspend fun localUnlock(onReveal: suspend (RevealPhase) -> Unit = {}): JSONObject {
         val originalFlags = withContext(Dispatchers.Main) { PhoneAccessibilityService.instance!!.serviceInfo.flags }
         return withContext(Dispatchers.Main) {
             try { LocalUnlocker(context, prefs, onReveal).unlock {} }
@@ -449,7 +449,7 @@ class ShizukuUnlockTest {
             setSystemCredential(pin)
             sleepAndLock()
             var swipes = 0
-            val loseWindows: (RevealPhase) -> Unit = { phase ->
+            val loseWindows: suspend (RevealPhase) -> Unit = { phase ->
                 if (phase == RevealPhase.AFTER_SWIPE) {
                     swipes++
                     // 模拟上滑后无障碍取不到新窗口。解锁流程结束时应恢复原服务标志。

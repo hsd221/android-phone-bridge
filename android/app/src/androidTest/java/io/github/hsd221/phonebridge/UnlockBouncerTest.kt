@@ -116,7 +116,7 @@ class UnlockBouncerTest {
             "${root?.packageName}:type=${window.type},layer=${window.layer},active=${window.isActive},focused=${window.isFocused},visible=${root?.isVisibleToUser},bounds=${Rect().also(window::getBoundsInScreen)}, $markers"
         }
 
-    private suspend fun localUnlock(onReveal: (RevealPhase) -> Unit = {}): JSONObject = withContext(Dispatchers.Main) {
+    private suspend fun localUnlock(onReveal: suspend (RevealPhase) -> Unit = {}): JSONObject = withContext(Dispatchers.Main) {
         val expectSystemDismiss = !store.configured
         try {
             LocalUnlocker(context, prefs) { phase ->
@@ -166,8 +166,17 @@ class UnlockBouncerTest {
         else -> null
     }
 
-    private fun seedPartialInput(kind: UnlockKind) {
-        val field = visibleEntries().single { it.isPassword }
+    private suspend fun seedPartialInput(kind: UnlockKind) {
+        // 只等待读取到唯一的空输入框，准备动作本身只派发一次。
+        val deadline = SystemClock.elapsedRealtime() + 1500
+        var fields = visibleEntries().filter { it.isPassword }
+        while (fields.isEmpty() && SystemClock.elapsedRealtime() < deadline) {
+            delay(50)
+            fields = visibleEntries().filter { it.isPassword }
+        }
+        assertEquals("Expected one visible protected field for $kind", 1, fields.size)
+        val field = fields.single()
+        assertTrue("Synthetic $kind field already contains input", field.text.isNullOrEmpty())
         val owner = field.packageName.toString()
         if (kind == UnlockKind.PIN) {
             val root = PhoneAccessibilityService.instance!!.windows.mapNotNull { it.root }.first { it.packageName?.toString() == owner && it.findAccessibilityNodeInfosByViewId("$owner:id/key1").isNotEmpty() }
@@ -178,8 +187,8 @@ class UnlockBouncerTest {
             }))
         }
         // SystemUI is a separate process; wait only for this local action to be visible.
-        val deadline = SystemClock.elapsedRealtime() + 1500
-        while (SystemClock.elapsedRealtime() < deadline && visibleEntries().none { it.isPassword && it.text?.length == 1 }) SystemClock.sleep(50)
+        val settleDeadline = SystemClock.elapsedRealtime() + 1500
+        while (SystemClock.elapsedRealtime() < settleDeadline && visibleEntries().none { it.isPassword && it.text?.length == 1 }) delay(50)
         assertTrue("Synthetic partial input did not settle", visibleEntries().any { it.isPassword && it.text?.length == 1 })
     }
 

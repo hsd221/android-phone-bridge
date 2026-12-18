@@ -37,11 +37,27 @@ internal enum class BouncerState {
     }
 }
 
+// 密码框可能早于输入法窗口出现。只比较窗口状态，不保留节点或输入内容。
+internal class PasswordWindowStability {
+    private var windowId: Int? = null
+    private var imeVisible = false
+    private var sinceMs = 0L
+
+    fun observe(windowId: Int?, imeVisible: Boolean, nowMs: Long): Boolean {
+        if (this.windowId != windowId || this.imeVisible != imeVisible) {
+            this.windowId = windowId
+            this.imeVisible = imeVisible
+            sinceMs = nowMs
+        }
+        return windowId != null && nowMs - sinceMs >= 200
+    }
+}
+
 /** All credential handling stays inside the APK; remote tools cannot inspect this tree. */
 class LocalUnlocker internal constructor(
     private val context: Context,
     private val prefs: BridgePrefs,
-    private val onReveal: (RevealPhase) -> Unit = {},
+    private val onReveal: suspend (RevealPhase) -> Unit = {},
 ) {
     companion object {
         fun screenState(context: Context): JSONObject {
@@ -196,13 +212,21 @@ class LocalUnlocker internal constructor(
 
     private suspend fun waitForBouncer(accessibility: PhoneAccessibilityService, kind: UnlockKind, timeoutMs: Long, ensure: () -> Unit): BouncerState {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        val passwordWindow = if (kind == UnlockKind.PASSWORD) PasswordWindowStability() else null
         var state = BouncerState.NOT_OBSERVED
         while (true) {
             ensure()
             if (!keyguard.isKeyguardLocked && !keyguard.isDeviceLocked) return BouncerState.UNLOCKED
             val windows = keyguardWindows(accessibility)
             val root = ui.systemRoot(windows, allowInputMethod = kind == UnlockKind.PASSWORD)
-            if (root != null && entry(root, kind) != null) return BouncerState.VISIBLE
+            val field = root?.let { entry(it, kind) }
+            if (passwordWindow == null) {
+                if (field != null) return BouncerState.VISIBLE
+            } else {
+                if (field?.isPassword == true && !field.text.isNullOrEmpty()) ui.existingInput()
+                val imeVisible = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+                if (passwordWindow.observe(field?.windowId, imeVisible, SystemClock.elapsedRealtime())) return BouncerState.VISIBLE
+            }
             // 曾看见未通过校验的控件，后续空快照不能把它变回“没看见”。
             if (state == BouncerState.NOT_OBSERVED && (root != null || ui.bouncerPresent(windows))) state = BouncerState.UNVERIFIED
             val remaining = deadline - SystemClock.elapsedRealtime()

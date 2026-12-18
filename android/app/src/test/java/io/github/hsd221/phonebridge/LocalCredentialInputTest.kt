@@ -21,6 +21,25 @@ class LocalCredentialInputTest {
         override fun close() { closes++ }
     }
 
+    @Test fun passwordWindowMustSettleAcrossKeyboardTransitions() {
+        val window = PasswordWindowStability()
+        assertFalse(window.observe(7, imeVisible = false, nowMs = 0))
+        assertFalse(window.observe(7, imeVisible = true, nowMs = 100))
+        assertFalse(window.observe(7, imeVisible = true, nowMs = 200))
+        assertTrue(window.observe(7, imeVisible = true, nowMs = 300))
+    }
+
+    @Test fun losingThePasswordFieldOrChangingWindowsRestartsObservation() {
+        val window = PasswordWindowStability()
+        assertFalse(window.observe(7, imeVisible = false, nowMs = 0))
+        assertFalse(window.observe(null, imeVisible = false, nowMs = 100))
+        assertFalse(window.observe(7, imeVisible = false, nowMs = 200))
+        assertFalse(window.observe(9, imeVisible = false, nowMs = 400))
+        // 硬件键盘场景可以一直没有输入法窗口。
+        assertTrue(window.observe(9, imeVisible = false, nowMs = 600))
+        assertFalse(window.observe(null, imeVisible = false, nowMs = 800))
+    }
+
     @Test fun onlyMissingControlsAfterOneSwipeCanUseIndependentWindowVerification() {
         assertEquals(BouncerState.NOT_OBSERVED, BouncerState.NOT_OBSERVED.afterReveal(swiped = true, shizukuEnabled = true))
         for (swiped in listOf(false, true)) for (enabled in listOf(false, true)) {
