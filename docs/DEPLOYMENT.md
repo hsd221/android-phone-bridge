@@ -62,7 +62,7 @@ HTTP MCP 接入需从宿主机数据卷读取 `bridge.config.json` 中的 `harne
 
 ### 方式二：单文件可执行程序
 
-若所选 [Release](https://github.com/hsd221/android-phone-bridge/releases) 包含 `phone-bridge-<版本>-linux-x64`、`linux-arm64` 或 `windows-x64.exe`，下载对应文件并对照 `SHA256SUMS` 校验（Linux 可用 `sha256sum -c SHA256SUMS --ignore-missing`，Windows 可用 `Get-FileHash -Algorithm SHA256`）。程序内嵌 Node.js 运行时，Linux 需 glibc 环境，Windows 推荐 Windows 11。
+若所选 [Release](https://github.com/hsd221/android-phone-bridge/releases) 包含 `phone-bridge-<版本>-linux-x64`、`linux-arm64` 或 `windows-x64.exe`，下载对应文件并对照 GitHub Releases 页面展示的 SHA-256 摘要校验（Linux 可用 `sha256sum <文件名>`，Windows 可用 `Get-FileHash -Algorithm SHA256 <文件名>`）。程序内嵌 Node.js 运行时，Linux 需 glibc 环境，Windows 推荐 Windows 11。
 
 将可执行文件放入专用目录（Linux 先执行 `chmod +x <文件名>`，可重命名为 `phone-bridge`）：
 
@@ -122,7 +122,7 @@ node dist/cli.js status --config bridge.config.json
 ## 第二步：安装与配置手机端应用
 
 ### 1. 获取或编译 APK
-从 [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) 下载 `phone-bridge-<版本>.apk` 与 `SHA256SUMS`，或自行编译（需 **JDK 17**、**Android SDK Platform 36** 与 **Build Tools 35.0.0**，配置 `ANDROID_HOME`）：
+从 [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) 下载 `phone-bridge-<版本>.apk` 并核对页面展示的 SHA-256 摘要，或自行编译（需 **JDK 17**、**Android SDK Platform 36** 与 **Build Tools 35.0.0**，配置 `ANDROID_HOME`）：
 
 ```sh
 cd android

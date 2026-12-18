@@ -3,7 +3,6 @@ import { build } from 'esbuild';
 import { inject } from 'postject';
 import { chmod, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 
 if (Number(process.versions.node.split('.')[0]) !== 22) throw new Error('Build single-file distributions with Node.js 22');
@@ -30,6 +29,4 @@ const executable = resolve(outputDir, filename);
 await copyFile(process.execPath, executable);
 await chmod(executable, 0o755);
 await inject(executable, 'NODE_SEA_BLOB', await readFile(blob), { sentinelFuse: 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2' });
-const digest = createHash('sha256').update(await readFile(executable)).digest('hex');
-await writeFile(resolve(outputDir, `${filename}.sha256`), `${digest}  ${filename}\n`);
 console.log(`Built ${executable}`);

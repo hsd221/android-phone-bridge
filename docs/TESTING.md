@@ -24,7 +24,7 @@ cd android
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :demo:assembleDebug
 ```
 
-发布构建额外运行 `./gradlew :app:lintRelease :app:assembleRelease`（签名环境变量见 [DEPLOYMENT.md](DEPLOYMENT.md)）。交付前需核对版本与递增 `versionCode`、签名证书一致性、非调试标志及附件 `SHA256SUMS`；测试夹具仅编入独立测试 APK。
+发布构建额外运行 `./gradlew :app:lintRelease :app:assembleRelease`（签名环境变量见 [DEPLOYMENT.md](DEPLOYMENT.md)）。交付前需核对版本与递增 `versionCode`、签名证书一致性、非调试标志及 Release 附件的 SHA-256 摘要；测试夹具仅编入独立测试 APK。
 
 ### 2. 单文件程序与容器冒烟
 
@@ -41,7 +41,7 @@ node scripts/smoke-container.mjs phone-bridge:local
 - `smoke-binary.mjs` 将二进制复制到无 `node_modules` 的临时目录并从子进程 `PATH` 中移除 `node`，验证初始化防覆盖、`serve`、配对码覆盖与重放拒绝、凭据散列、重启保留身份、`stdio` MCP 与 `revoke`。
 - `smoke-container.mjs` 使用隔离容器、临时卷与随机端口验证非 Root 运行、只读根文件系统、健康检查、配对以及删容器重建后的配置和身份持久化，结束后自动清理测试资源，不改动现有部署配置。
 
-常规 CI 在 Linux x64 与 Windows x64 运行单文件测试，在 Linux x64 运行容器测试。`distribution.yml` 工作流（手动触发或推送 `v*` 标签）额外构建 Linux arm64 单文件与 `linux/amd64,linux/arm64` 多架构容器镜像，按版本推送至 `ghcr.io/hsd221/android-phone-bridge`（仅稳定版标签 `vX.Y.Z` 同步更新 `:latest`），并将三平台二进制、OCI 镜像包与 `SHA256SUMS` 上传到 Actions artifacts（不会自动创建 GitHub Release）。
+常规 CI 在 Linux x64 与 Windows x64 运行单文件测试，在 Linux x64 运行容器测试。`distribution.yml` 工作流在手动触发时构建三平台单文件与多架构容器镜像；推送 `v*` 标签时会额外在受保护 `release` 环境中完成 Android Release APK 签名与证书指纹校验、按版本推送多架构镜像至 `ghcr.io/hsd221/android-phone-bridge`（仅稳定版标签 `vX.Y.Z` 同步更新 `:latest`），并自动创建 GitHub Release 草稿上传 APK、三平台二进制与 `phone-bridge-container.tar`。
 
 ### 3. 核心单元测试覆盖
 - **Bridge 服务端测试**：临时启动真实 HTTP 与 WebSocket 监听，使用官方 MCP SDK 客户端分别测试 Streamable HTTP 与 `stdio`，覆盖一次性配对码、散列持久化与单向撤销、Harness/手机凭证隔离、Host/Origin 校验、严格参数检查、超时取消、迟到响应丢弃与断线不重放。
@@ -89,7 +89,7 @@ npm run test:android:boot -- emulator-5554
 | 冷启动与本地解锁 | API 35 专用模拟器；重启后台恢复及合成锁屏凭据解锁 | `test:android:boot`、`test:android:unlock` |
 | 非 Root Shizuku | API 35 专用模拟器（shell UID 2000）；本地解锁、固定输入通道、断连与降级边界 | `test:android:unlock:shizuku` |
 | 剪贴板与媒体读取 | API 35 专用模拟器；UID 2000 后台剪贴板、媒体权限、大小限制与 MCP 二进制输出 | `test:android:data` |
-| 交付 APK 核验 | 版本与递增 `versionCode`、原证书连续性、非调试标志、无测试夹具/运行配置与远端 `SHA256SUMS` | 发布前本地审计与上传后回下载校验 |
+| 交付 APK 核验 | 版本与递增 `versionCode`、原证书连续性、非调试标志、无测试夹具/运行配置与远端 SHA-256 摘要 | 发布前本地审计与上传后回下载校验 |
 
 具体提交的 CI 结果见 [GitHub Actions](https://github.com/hsd221/android-phone-bridge/actions)。GitHub Actions 显式配置了 `platform-tools`、`platforms;android-35`、`platforms;android-36` 与 `build-tools;35.0.0`；Bridge 跑在 Ubuntu 与 Windows，模拟器矩阵覆盖 API 35、36 与 36.1（其中 API 35 额外执行冷启动、本地解锁、Shizuku 与剪贴板/媒体专项）。
 

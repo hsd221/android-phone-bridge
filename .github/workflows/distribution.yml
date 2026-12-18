@@ -29,7 +29,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: binary-${{ matrix.os }}
-          path: artifacts/phone-bridge-*
+          path: |
+            artifacts/phone-bridge-*
+            !artifacts/*.sha256
   container:
     runs-on: ubuntu-latest
     permissions:
@@ -46,6 +48,13 @@ jobs:
         id: meta
         run: |
           VERSION=$(node -p "require('./package.json').version")
+          if [ "${{ github.ref_type }}" = "tag" ] && printf '%s' "${{ github.ref_name }}" | grep -q '^v'; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [ "$VERSION" != "$TAG_VERSION" ]; then
+              echo "::error::package.json version ($VERSION) does not match tag ($TAG_VERSION)"
+              exit 1
+            fi
+          fi
           IMAGE="ghcr.io/$(printf '%s' '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')"
           TAGS="${IMAGE}:${VERSION}"
           if [ "${{ github.ref_type }}" = "tag" ] && printf '%s' "${{ github.ref_name }}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
@@ -89,26 +98,176 @@ jobs:
           name: container-oci
           path: ${{ runner.temp }}/phone-bridge-container.tar
           compression-level: 0
-  checksums:
-    needs: [binary, container]
+  android:
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    environment: release
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify tag matches package and Gradle versions
+        id: meta
+        run: |
+          TAG_VERSION=$(node -e '
+            const fs = require("node:fs");
+            const tag = process.env.GITHUB_REF_NAME || "";
+            const tagVersion = tag.replace(/^v/, "");
+            const pkgVersion = JSON.parse(fs.readFileSync("package.json", "utf8")).version;
+            const gradle = fs.readFileSync("android/app/build.gradle.kts", "utf8");
+            const match = gradle.match(/versionName\s*=\s*"([^"]+)"/);
+            if (pkgVersion !== tagVersion) {
+              throw new Error(`package.json version (${pkgVersion}) does not match tag (${tagVersion})`);
+            }
+            if (!match || match[1] !== tagVersion) {
+              throw new Error(`android/app/build.gradle.kts versionName (${match?.[1]}) does not match tag (${tagVersion})`);
+            }
+            process.stdout.write(tagVersion);
+          ')
+          echo "version=${TAG_VERSION}" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-35 platforms;android-36 build-tools;35.0.0
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Prepare release signing keystore
+        id: keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          for var in ANDROID_KEYSTORE_BASE64 ANDROID_STORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!var:-}" ]; then
+              echo "::error::Missing required secret: $var in release environment"
+              exit 1
+            fi
+          done
+          KEYSTORE_PATH="${{ runner.temp }}/release.keystore"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          echo "path=${KEYSTORE_PATH}" >> "$GITHUB_OUTPUT"
+      - name: Build and sign Release APK
+        working-directory: android
+        env:
+          PHONE_BRIDGE_KEYSTORE: ${{ steps.keystore.outputs.path }}
+          PHONE_BRIDGE_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          PHONE_BRIDGE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          PHONE_BRIDGE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
+      - name: Verify signed Release APK and stage upload artifact
+        env:
+          EXPECTED_CERT_SHA256: ${{ vars.EXPECTED_SIGNING_CERT_SHA256 || 'cb0b2b86a13958fc1a4d988895c2888bc649bc03b291015f9413a80189aaf087' }}
+          EXPECTED_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_SRC" ]; then
+            echo "::error::Signed Release APK not found at $APK_SRC"
+            exit 1
+          fi
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          AAPT2="$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          CERT_OUTPUT=$("$APKSIGNER" verify --print-certs "$APK_SRC")
+          printf '%s\n' "$CERT_OUTPUT"
+          ACTUAL_SHA256=$(printf '%s\n' "$CERT_OUTPUT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr '[:upper:]' '[:lower:]')
+          EXPECTED_LOWER=$(printf '%s' "$EXPECTED_CERT_SHA256" | tr '[:upper:]' '[:lower:]')
+          if [ "$ACTUAL_SHA256" != "$EXPECTED_LOWER" ]; then
+            echo "::error::Signing certificate SHA-256 mismatch: expected $EXPECTED_LOWER, got ${ACTUAL_SHA256:-<empty>}"
+            exit 1
+          fi
+          BADGING=$("$AAPT2" dump badging "$APK_SRC")
+          printf '%s\n' "$BADGING" | head -n 5
+          if printf '%s\n' "$BADGING" | grep -qx 'application-debuggable'; then
+            echo "::error::Release APK must not be debuggable"
+            exit 1
+          fi
+          if ! printf '%s\n' "$BADGING" | grep -q "package: name='io.github.hsd221.phonebridge'"; then
+            echo "::error::Unexpected applicationId in Release APK"
+            exit 1
+          fi
+          if ! printf '%s\n' "$BADGING" | grep -q "versionName='${EXPECTED_VERSION}'"; then
+            echo "::error::Release APK versionName does not match ${EXPECTED_VERSION}"
+            exit 1
+          fi
+          mkdir -p "${{ runner.temp }}/apk"
+          cp "$APK_SRC" "${{ runner.temp }}/apk/phone-bridge-${EXPECTED_VERSION}.apk"
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${{ runner.temp }}/release.keystore"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-release-apk
+          path: ${{ runner.temp }}/apk/phone-bridge-*.apk
+  release:
+    needs: [binary, container, android]
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - uses: actions/download-artifact@v4
         with:
           pattern: binary-*
-          path: distributions
+          path: release-assets
           merge-multiple: true
       - uses: actions/download-artifact@v4
         with:
           name: container-oci
-          path: distributions
-      - name: Collect distribution files
-        working-directory: distributions
-        run: |
-          rm -f ./*.sha256
-          sha256sum phone-bridge-container.tar phone-bridge-*-linux-* phone-bridge-*-windows-*.exe > SHA256SUMS
-      - uses: actions/upload-artifact@v4
+          path: release-assets
+      - uses: actions/download-artifact@v4
         with:
-          name: distributions
-          path: distributions/
-          compression-level: 0
+          name: android-release-apk
+          path: release-assets
+      - name: Verify release assets and tag availability
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::Release or draft already exists for tag $TAG"
+            exit 1
+          fi
+          for asset in \
+            "phone-bridge-${VERSION}.apk" \
+            "phone-bridge-${VERSION}-linux-x64" \
+            "phone-bridge-${VERSION}-linux-arm64" \
+            "phone-bridge-${VERSION}-windows-x64.exe" \
+            "phone-bridge-container.tar"; do
+            if [ ! -s "release-assets/$asset" ]; then
+              echo "::error::Missing or empty release asset: $asset"
+              exit 1
+            fi
+          done
+          ls -lh release-assets/
+      - name: Create draft GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          PREPEND_NOTES=$(node scripts/build-release-notes.mjs "$TAG")
+          ARGS=(
+            "$TAG"
+            release-assets/*
+            --draft
+            --verify-tag
+            --title "$TAG"
+            --generate-notes
+          )
+          if [[ "$TAG" == *-* ]]; then
+            ARGS+=(--prerelease)
+          fi
+          if [ -n "$PREPEND_NOTES" ]; then
+            ARGS+=(--notes "$PREPEND_NOTES")
+          fi
+          gh release create "${ARGS[@]}"

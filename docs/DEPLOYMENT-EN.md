@@ -62,7 +62,7 @@ For trusted LAN development only, set `BRIDGE_PUBLIC_URL=http://<LAN_IP>:8787`, 
 
 ### Option 2: Standalone Executable
 
-If your selected [Release](https://github.com/hsd221/android-phone-bridge/releases) includes `phone-bridge-<version>-linux-x64`, `linux-arm64`, or `windows-x64.exe`, download the matching binary and verify `SHA256SUMS` via `sha256sum -c SHA256SUMS --ignore-missing` on Linux or `Get-FileHash -Algorithm SHA256` on Windows. Standalone binaries embed Node.js and require glibc on Linux or Windows 11 on Windows.
+If your selected [Release](https://github.com/hsd221/android-phone-bridge/releases) includes `phone-bridge-<version>-linux-x64`, `linux-arm64`, or `windows-x64.exe`, download the matching binary and verify its SHA-256 digest shown on the release page via `sha256sum <filename>` on Linux or `Get-FileHash -Algorithm SHA256 <filename>` on Windows. Standalone binaries embed Node.js and require glibc on Linux or Windows 11 on Windows.
 
 Place the binary in a dedicated directory. On Linux, run `chmod +x <filename>` and optionally rename to `phone-bridge`:
 
@@ -132,7 +132,7 @@ node dist/cli.js status --config bridge.config.json
 ## Step 2: Install and Configure the Android App
 
 ### 1. Obtain the APK
-Download the APK and `SHA256SUMS` from [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) (`phone-bridge-<version>.apk`), or build Debug/Release APKs from source:
+Download the APK from [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) (`phone-bridge-<version>.apk`) and verify its SHA-256 digest on the release page, or build Debug/Release APKs from source:
 
 **Build Requirements**:
 - JDK 17

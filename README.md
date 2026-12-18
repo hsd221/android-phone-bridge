@@ -180,7 +180,7 @@ docker compose exec bridge node /app/dist/cli.js pair
 
 **Standalone executable (quick local Wi-Fi setup without Node.js or Docker)**:
 
-Download the Linux or Windows binary from [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) and verify it against `SHA256SUMS`. On Linux, run `chmod +x` on the downloaded file first:
+Download the Linux or Windows binary from [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) and verify it against the SHA-256 digest shown on the release page. On Linux, run `chmod +x` on the downloaded file first:
 
 ```sh
 ./phone-bridge init --config bridge.config.json --public-url http://<LAN_IP>:8787 --host 0.0.0.0 --allow-insecure-lan
@@ -206,7 +206,7 @@ Download the Linux or Windows binary from [GitHub Releases](https://github.com/h
 
 ### 2. Install the APK and pair your phone
 
-1. Download `phone-bridge-<version>.apk` from [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases), verify `SHA256SUMS`, and install on Android 11+.
+1. Download `phone-bridge-<version>.apk` from [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases), verify the SHA-256 digest shown on the release page, and install on Android 11+.
 2. Open the **Connection** tab and tap **Scan to pair**, or enter the Bridge URL and one-time code manually. If connecting over plain local Wi-Fi HTTP, turn on **Allow local HTTP connection** first.
 3. Open **Settings** and **Access** to enable Accessibility, background exemptions, desired tool toggles, and target app permissions. Start with a single app like Calculator when testing.
 

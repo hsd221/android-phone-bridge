@@ -26,7 +26,7 @@ cd android
 ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleDebugAndroidTest :demo:assembleDebug
 ```
 
-Release builds additionally run `./gradlew :app:lintRelease :app:assembleRelease` (see [DEPLOYMENT-EN.md](DEPLOYMENT-EN.md) for signing environment variables). Audit version/versionCode, certificate match, non-debuggable flags, and asset `SHA256SUMS` before distribution; test fixtures are compiled only into the separate `androidTest` APK.
+Release builds additionally run `./gradlew :app:lintRelease :app:assembleRelease` (see [DEPLOYMENT-EN.md](DEPLOYMENT-EN.md) for signing environment variables). Audit version/versionCode, certificate match, non-debuggable flags, and release asset SHA-256 digests before distribution; test fixtures are compiled only into the separate `androidTest` APK.
 
 ### Standalone Executable & Container Smoke Tests
 
@@ -42,7 +42,7 @@ node scripts/smoke-container.mjs phone-bridge:local
 
 `smoke-binary.mjs` copies the binary into an isolated temp directory without `node_modules` and strips Node.js from child `PATH`, verifying `init` non-overwrite, `serve`, pairing code rollover and replay rejection, hashed device identity, restart persistence, `stdio` MCP, and `revoke`. `smoke-container.mjs` uses isolated container/volume names and an ephemeral port to verify non-root UID, read-only rootfs, healthcheck, pairing, and config/identity persistence across container recreation before cleaning up. Neither touches existing production configs.
 
-Standard CI runs binary smoke tests on Linux x64 and Windows x64 and container smoke tests on Linux x64. `distribution.yml` (manual dispatch or `v*` tag push) additionally builds Linux arm64 binaries and `linux/amd64,linux/arm64` container images, pushing tags to `ghcr.io/hsd221/android-phone-bridge` (updating `:latest` only on stable `vX.Y.Z` tags) and uploading three-platform binaries, OCI tarball, and `SHA256SUMS` as Actions artifacts without auto-creating GitHub Releases.
+Standard CI runs binary smoke tests on Linux x64 and Windows x64 and container smoke tests on Linux x64. `distribution.yml` builds three-platform binaries and multi-arch container images on manual dispatch; on `v*` tag pushes it also builds and signs the Release APK in the protected `release` environment (verifying certificate continuity and non-debuggable flags), pushes container tags to `ghcr.io/hsd221/android-phone-bridge` (updating `:latest` only on stable `vX.Y.Z` tags), and creates a draft GitHub Release with the APK, three-platform binaries, and `phone-bridge-container.tar`.
 
 ### 2. Test Coverage Highlights
 - **Bridge suite**: Starts ephemeral HTTP/WebSocket listeners and exercises both Streamable HTTP and `stdio` via the official MCP SDK client—covering one-time pairing codes, hashed identity persistence, unilateral revocation, Harness/phone isolation, Host/Origin checks, strict schema validation, timeout cancellation, late-reply dropping, and non-replay on disconnect.
@@ -91,7 +91,7 @@ npm run test:android:boot -- emulator-5554
 | Boot recovery & local unlock | Dedicated API 35 emulator; reboot background restore & synthetic lock-screen credentials | `test:android:boot`, `test:android:unlock` |
 | Non-root Shizuku | Dedicated API 35 emulator, shell UID 2000; local unlock, fixed input channel, disconnect & fallback boundaries | `test:android:unlock:shizuku` |
 | Clipboard & bounded media | Dedicated API 35 emulator; UID 2000 background clipboard, media permissions, size limits & MCP binary blocks | `test:android:data` |
-| Release APK audit | Version/incrementing versionCode, cert continuity, non-debuggable flags, no test fixtures/configs, remote `SHA256SUMS` | Pre-release audit & post-upload verification |
+| Release APK audit | Version/incrementing versionCode, cert continuity, non-debuggable flags, no test fixtures/configs, remote SHA-256 digest | Pre-release audit & post-upload verification |
 
 Run logs for specific commits are available in [GitHub Actions](https://github.com/hsd221/android-phone-bridge/actions). Passing Lint indicates zero error-level blockers (existing warnings are still tracked per report).
 

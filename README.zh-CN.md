@@ -181,7 +181,7 @@ docker compose exec bridge node /app/dist/cli.js pair
 
 **单文件程序（无 Node.js 或 Docker，局域网快速试跑）**：
 
-从 [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) 下载对应平台产物并对照 `SHA256SUMS` 校验，Linux 需先添加可执行权限 `chmod +x`：
+从 [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) 下载对应平台产物并对照页面显示的 SHA-256 摘要校验，Linux 需先添加可执行权限 `chmod +x`：
 
 ```sh
 ./phone-bridge init --config bridge.config.json --public-url http://<局域网IP>:8787 --host 0.0.0.0 --allow-insecure-lan
@@ -207,7 +207,7 @@ docker compose exec bridge node /app/dist/cli.js pair
 
 ### 2. 安装 APK 并配对授权
 
-1. 从 [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) 下载并校验 `phone-bridge-<版本>.apk`，安装至 Android 11+ 设备。
+1. 从 [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) 下载 `phone-bridge-<版本>.apk` 并核对页面显示的 SHA-256 摘要，安装至 Android 11+ 设备。
 2. 打开手机端 **连接** 页扫码配对，或手动输入 Bridge 地址与配对码。走局域网 HTTP 试跑时需先打开 **允许本地 HTTP 连接**。
 3. 在 **设置** 与 **访问** 页开启无障碍服务、后台保活、所需工具开关和目标应用权限，初次测试建议先只放行计算器等单个应用。
 
