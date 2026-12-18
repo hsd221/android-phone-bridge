@@ -1,5 +1,6 @@
 package io.github.hsd221.phonebridge
 
+import android.app.Activity
 import android.app.KeyguardManager
 import android.app.UiAutomation
 import android.content.ComponentName
@@ -8,6 +9,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.ResultReceiver
 import android.os.SystemClock
 import android.view.Display
 import android.view.KeyEvent
@@ -32,6 +34,7 @@ import org.junit.Rule
 import org.junit.runner.RunWith
 import java.security.SecureRandom
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Local-only fallback checks. No credential, node tree, or screenshot goes to Bridge. */
 @RunWith(AndroidJUnit4::class)
@@ -192,10 +195,9 @@ class UnlockBouncerTest {
         assertTrue("Synthetic partial input did not settle", visibleEntries().any { it.isPassword && it.text?.length == 1 })
     }
 
-    private fun unknownWindow(close: Boolean) {
-        context.startActivity(Intent().setComponent(ComponentName(instrumentation.context, UnlockUnknownWindowFixture::class.java))
-            .putExtra("close", close).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
+    private fun unknownWindowIntent() = Intent()
+        .setComponent(ComponentName(instrumentation.context, UnlockUnknownWindowFixture::class.java))
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
     @Test fun missingBouncerRevealsOnceAndFailsClosed() = runBlocking {
         assumeTrue(InstrumentationRegistry.getArguments().getString("unlockTest") == "true")
@@ -219,7 +221,7 @@ class UnlockBouncerTest {
             shell("settings put secure lock_screen_lock_after_timeout 0")
             shell("settings put secure lockscreen.power_button_instantly_locks 1")
             key(KeyEvent.KEYCODE_WAKEUP)
-            key(KeyEvent.KEYCODE_MENU)
+            shell("wm dismiss-keyguard")
             ActivityScenario.launch(MainActivity::class.java).close()
             shell("settings delete secure enabled_accessibility_services")
             delay(700)
@@ -439,30 +441,38 @@ class UnlockBouncerTest {
             note("PASS: intersecting third-party overlay prevents both swipe and credential input.")
 
             sleepAndLock()
-            unknownWindow(close = false)
-            eventually("Synthetic unknown lock window did not become active") {
-                PhoneAccessibilityService.instance?.rootInActiveWindow?.packageName?.toString() == instrumentation.context.packageName
+            val closed = AtomicBoolean()
+            val receiver = object : ResultReceiver(null) {
+                override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+                    closed.set(resultCode == Activity.RESULT_OK)
+                }
             }
-            var unknownSwipes = 0
-            denied("UNLOCK_UNSUPPORTED") {
-                localUnlock { if (it == RevealPhase.BEFORE_SWIPE) unknownSwipes++ }
+            context.startActivity(unknownWindowIntent())
+            try {
+                eventually("Synthetic unknown lock window did not become active") {
+                    PhoneAccessibilityService.instance?.rootInActiveWindow?.packageName?.toString() == instrumentation.context.packageName
+                }
+                var unknownSwipes = 0
+                denied("UNLOCK_UNSUPPORTED") {
+                    localUnlock { if (it == RevealPhase.BEFORE_SWIPE) unknownSwipes++ }
+                }
+                assertEquals("An unknown foreground window allowed a reveal swipe", 0, unknownSwipes)
+            } finally {
+                context.startActivity(unknownWindowIntent().putExtra("close", true).putExtra("closed", receiver))
             }
-            assertEquals("An unknown foreground window allowed a reveal swipe", 0, unknownSwipes)
-            unknownWindow(close = true)
+            // 窗口消失也可能是测试进程崩溃，必须收到原窗口的正常关闭回执。
+            eventually("Synthetic unknown window did not acknowledge close") { closed.get() }
             eventually("Synthetic unknown window did not close") {
                 PhoneAccessibilityService.instance?.windows?.none { it.root?.packageName?.toString() == instrumentation.context.packageName } == true
             }
             assertTrue(localUnlock().getBoolean("unlocked"))
             note("PASS: unknown foreground lock window fails closed; no fallback swipe or credential input.")
         } finally {
-            unknownWindow(close = true)
             shell("settings put secure enabled_accessibility_services $accessibilityComponent")
             clearSystemCredential()
             shell("cmd lock_settings set-disabled $previousDisabled")
-            key(KeyEvent.KEYCODE_SLEEP)
-            delay(300)
-            key(KeyEvent.KEYCODE_WAKEUP)
-            key(KeyEvent.KEYCODE_MENU)
+            if (!power.isInteractive) key(KeyEvent.KEYCODE_WAKEUP)
+            shell("wm dismiss-keyguard")
             if (previousTimeout == "null") shell("settings delete secure lock_screen_lock_after_timeout")
             else shell("settings put secure lock_screen_lock_after_timeout $previousTimeout")
             if (previousInstant == "null") shell("settings delete secure lockscreen.power_button_instantly_locks")
@@ -482,6 +492,7 @@ class UnlockBouncerTest {
             if (previousAccessibility == "null" || previousAccessibility.isEmpty()) shell("settings delete secure enabled_accessibility_services")
             else shell("settings put secure enabled_accessibility_services $previousAccessibility")
             shell("settings put secure accessibility_enabled ${if (previousEnabled == "null") "0" else previousEnabled}")
+            eventually("Keyguard did not clear after the fallback test") { power.isInteractive && !keyguard.isKeyguardLocked }
         }
     }
 }

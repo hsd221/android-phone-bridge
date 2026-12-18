@@ -234,7 +234,8 @@ class ShizukuUnlockTest {
             prefs.setApp(it, AppAccess(read = true, operate = true))
         }
         prefs.setTools(true)
-        shell("am start -n $fixturePackage/${DesignControlsFixture::class.java.name}")
+        val launch = shell("am start -W -n $fixturePackage/${DesignControlsFixture::class.java.name}")
+        val launchOk = launch.lineSequence().any { it.trim() == "Status: ok" }
         fun nodes(): List<JSONObject> {
             val data = PhoneAccessibilityService.instance!!.readUi(300)
             assertEquals(fixturePackage, data.getString("packageName"))
@@ -260,8 +261,26 @@ class ShizukuUnlockTest {
         }
         fun status() = context.contentResolver.query(android.net.Uri.parse("content://io.github.hsd221.phonebridge.test.design-state/state"), null, null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
-        eventually("ADB fixture did not become active") {
-            PhoneAccessibilityService.instance?.rootInActiveWindow?.packageName?.toString() == fixturePackage
+        var active = "none"
+        try {
+            eventually("ADB fixture did not become active") {
+                val service = PhoneAccessibilityService.instance
+                if (Build.VERSION.SDK_INT >= 33) service?.clearCache()
+                val owner = service?.rootInActiveWindow?.packageName?.toString()
+                active = when (owner) {
+                    null -> "none"
+                    fixturePackage -> "fixture"
+                    homePackage -> "home"
+                    context.packageName -> "bridge"
+                    "com.android.systemui" -> "system"
+                    else -> "other"
+                }
+                owner == fixturePackage
+            }
+        } catch (failure: AssertionError) {
+            note("ADB fixture: launchOk=$launchOk, bound=${PhoneAccessibilityService.instance != null}, " +
+                "active=$active, interactive=${power.isInteractive}, locked=${keyguard.isKeyguardLocked}")
+            throw failure
         }
         input { remote ->
             assertEquals(-3, remote.key("POWER"))
