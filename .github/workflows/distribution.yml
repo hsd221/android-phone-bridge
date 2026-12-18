@@ -162,7 +162,7 @@ jobs:
         run: ./gradlew :app:testDebugUnitTest :app:lintRelease :app:assembleRelease
       - name: Verify signed Release APK and stage upload artifact
         env:
-          EXPECTED_CERT_SHA256: ${{ vars.EXPECTED_SIGNING_CERT_SHA256 || 'cb0b2b86a13958fc1a4d988895c2888bc649bc03b291015f9413a80189aaf087' }}
+          EXPECTED_CERT_SHA256: ${{ vars.EXPECTED_SIGNING_CERT_SHA256 || '93b32f0b62e387660493c6980656d58a030a3beadb86120eebe98cf992dcf9d7' }}
           EXPECTED_VERSION: ${{ steps.meta.outputs.version }}
         run: |
           APK_SRC="android/app/build/outputs/apk/release/app-release.apk"
