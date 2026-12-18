@@ -4,7 +4,7 @@
 
 All notable user-facing changes to Android Phone Bridge are documented in this file.
 
-## [0.4.0]
+## [0.4.0] - 2026-12-19
 
 ### Added
 - **QR pairing**: Terminal ANSI QR output in `pair` (`--qr`, `--no-qr`, `--json`) and local Camera2 + ZXing QR scanning in the **Connection** tab alongside manual code entry.
