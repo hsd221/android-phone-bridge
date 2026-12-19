@@ -13,6 +13,7 @@
 [![Android](https://img.shields.io/badge/Android-11%2B%20(API%2030%2B)-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/hsd221/android-phone-bridge/releases)
 [![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](package.json)
 [![License](https://img.shields.io/github/license/hsd221/android-phone-bridge?style=flat-square)](LICENSE)
+[![Glama](https://glama.ai/mcp/servers/hsd221/android-phone-bridge/badges/score.svg)](https://glama.ai/mcp/servers/hsd221/android-phone-bridge)
 
 [效果演示](#效果演示) · [为什么用它](#为什么用-android-phone-bridge) · [配对与界面](#配对与界面) · [架构与原理](#架构与原理) · [工具能力](#mcp-工具能力) · [快速开始](#快速开始) · [文档导航](#文档导航)
 
