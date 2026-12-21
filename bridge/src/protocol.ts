@@ -31,7 +31,11 @@ const androidString = (max: number) => z.string().max(max)
 const inputText = androidString(10000);
 const query = androidString(200).min(1).refine(value => /[^\s\u001c-\u001f]/.test(value), 'Provide nonblank text').optional();
 const waitMs = z.number().int().min(0).max(5000).optional();
-const nodeTarget = { nodeId: androidString(100).min(1).optional(), target: query, waitMs };
+const nodeTarget = {
+  nodeId: androidString(100).min(1).optional().describe('Latest phone_ui only.'),
+  target: query.describe('Unique exact text/description/viewId, case-sensitive.'),
+  waitMs: waitMs.describe('Requires target. Fixed delay via phone_batch.'),
+};
 function validTarget(v: { nodeId?: string | undefined; target?: string | undefined; waitMs?: number | undefined }) {
   return v.target === undefined ? v.waitMs === undefined : v.nodeId === undefined;
 }
@@ -39,21 +43,21 @@ const mediaUriPattern = /^content:\/\/media\/external\/(images|video)\/media\/([
 const mediaUri = z.string().max(80).regex(mediaUriPattern).refine(value => {
   const match = mediaUriPattern.exec(value);
   return match?.[0] === value && BigInt(match[2]!) <= 9223372036854775807n;
-}, 'Media ID must fit a positive signed 64-bit integer');
+}, 'Media ID must fit a positive signed 64-bit integer').describe('Copy uri from phone_media.');
 // MCP 端保留省略的上限，由常驻 Bridge 决定是否应用 defaultImageBytes。
 export const mediaReadInput = z.object({ uri: mediaUri, maxBytes: inlineBytes.optional(), ...imageOptions }).strict()
   .refine(v => validImageOptions(v) && (v.onOversize !== 'thumbnail' || v.uri.includes('/images/')), 'Thumbnail options require an image and onOversize=thumbnail');
 const singleInputs = {
   phone_status: z.object({ compact }).strict(),
   phone_device_info: z.object({}).strict(),
-  phone_apps: z.object({ includeSystem: z.boolean().default(false), query, compact,
+  phone_apps: z.object({ includeSystem: z.boolean().default(false).describe('Enable for preinstalled apps.'), query, compact,
     limit: z.number().int().min(1).max(200).optional(), offset: z.number().int().min(0).max(100000).optional() }).strict(),
   phone_notifications: z.object({ maxItems: z.number().int().min(1).max(100).default(50), compact }).strict(),
   phone_clipboard: z.object({}).strict(),
   phone_set_clipboard: z.object({ text: inputText }).strict(),
   phone_media: z.object({ kind: z.enum(['images', 'videos', 'all']).default('all'), limit: z.number().int().min(1).max(100).default(50), compact }).strict(),
   phone_media_read: mediaReadInput.safeExtend({ maxBytes: inlineBytes.default(1048576) }),
-  phone_file_list: z.object({ side: z.enum(['phone', 'bridge']), path: filePath.optional(),
+  phone_file_list: z.object({ side: z.enum(['phone', 'bridge']), path: filePath.optional().describe('Relative subfolder. Omit path entirely for root.'),
     limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).max(100000).default(0) }).strict(),
   phone_file_transfer: z.object({ direction: z.enum(['phone_to_bridge', 'bridge_to_phone']),
     phonePath: filePath, bridgePath: filePath, maxBytes: z.number().int().positive().optional(), ...imageOptions }).strict()
@@ -62,8 +66,10 @@ const singleInputs = {
   phone_unlock: z.object({}).strict(),
   phone_lock: z.object({}).strict(),
   phone_location: z.object({ timeoutMs: z.number().int().min(1000).max(20000).default(15000) }).strict(),
-  phone_ui: z.object({ maxNodes: z.number().int().min(1).max(500).default(300), compact, query, waitMs,
-    actionableOnly: z.boolean().optional() }).strict()
+  phone_ui: z.object({ maxNodes: z.number().int().min(1).max(500).default(300), compact,
+    query: query.describe('Case-insensitive substring of text, description or viewId.'),
+    waitMs: waitMs.describe('Requires query. Fixed delay via phone_batch.'),
+    actionableOnly: z.boolean().optional().describe('Enabled interactive nodes only. Works with textOnly.') }).strict()
     .refine(v => v.waitMs === undefined || v.query !== undefined, 'waitMs requires query'),
   phone_screenshot: z.object({ maxDimension: z.number().int().min(256).max(1440).default(1080),
     maxBytes: inlineBytes.optional(), ...imageOptions }).strict()
@@ -96,8 +102,11 @@ const batchTools = (Object.keys(singleInputs) as SingleTool[]).filter(name =>
 export const batchInputFor = (inputs: Record<SingleTool, z.ZodObject>) => z.object({
   mode: z.enum(['sequence', 'parallel']).default('sequence'),
   packageName: packageName.optional(),
-  steps: z.array(z.object({ tool: z.enum(batchTools), args: z.record(z.string(), z.unknown()).optional(),
-    delayMs: z.number().int().min(0).max(5000).optional() }).strict()).min(1).max(8),
+  steps: z.array(z.object({
+    tool: z.enum(batchTools),
+    args: z.record(z.string(), z.unknown()).optional().describe('Tool inputs only. No step references.'),
+    delayMs: z.number().int().min(0).max(5000).optional().describe('Pause before step, outside args.'),
+  }).strict()).min(1).max(8),
 }).strict().superRefine((batch, ctx) => {
   if (batch.steps.length > 8) return;
   const seen = new Set<SingleTool>();
@@ -136,29 +145,29 @@ export function isBatchInput(args: z.infer<(typeof toolInputs)[ToolName] | typeo
 }
 const thumbnail = 'onOversize=thumbnail (thumbnailMaxDimension default 1024)';
 export const toolDescriptions: Record<ToolName, string> = {
-  phone_status: 'Connection, pauses, screen. compact=false adds grants, versions, unlock and tools.',
-  phone_device_info: 'Model, Android, battery, display, locale, timezone.',
-  phone_apps: 'Search launchable apps by label/package substring. Page via nextOffset. compact=false adds versions.',
-  phone_notifications: 'Authorized notifications. compact=false adds metadata.',
+  phone_status: 'Connection, pauses and lock by default. Battery via phone_device_info.',
+  phone_device_info: 'Battery, model, Android, display pixels, locale, timezone.',
+  phone_apps: 'Search launchable apps by label/package substring. Page with offset=nextOffset.',
+  phone_notifications: 'Active notifications from allowed apps.',
   phone_clipboard: 'Read while unlocked. Unavailable may mean empty or denied.',
   phone_set_clipboard: 'Replace clipboard text.',
-  phone_media: 'Recent URIs for phone_media_read. compact=false adds paths/type.',
-  phone_media_read: `Read phone_media URI. Oversized images allow ${thumbnail}.`,
-  phone_file_list: 'Shared folder. Relative path defaults to root. Page via nextOffset.',
-  phone_file_transfer: `Copy relative paths including filenames. No overwrite/retry. Oversized phone_to_bridge images support ${thumbnail}.`,
+  phone_media: 'Recent metadata and URIs for phone_media_read.',
+  phone_media_read: `Read image/video content. Only oversized images support ${thumbnail}.`,
+  phone_file_list: 'List a shared folder. Page with offset=nextOffset.',
+  phone_file_transfer: `Copy between shared folders. Both relative paths need filenames. No overwrite/retry. Oversized phone_to_bridge images support ${thumbnail}.`,
   phone_unlock: 'Opt-in unlock with local credentials only. Never retry automatically.',
   phone_lock: 'Separate grant. Verify phone_status.screen. Never replay uncertain actions.',
-  phone_location: 'Current, possibly approximate location.',
-  phone_ui: 'textOnly for labels. query matches text/description/viewId substrings and enables waitMs. compact=false for all fields. IDs expire on reread/change/reconnect.',
-  phone_screenshot: `Divide image x,y by scaleX,scaleY for physical pixels. Over maxBytes use ${thumbnail}.`,
-  phone_open_app: 'Launch an authorized app.',
-  phone_tap: 'Tap nodeId, physical x+y (durationMs hold, 50–2000, default 50), or unique exact target (text/description/viewId, phone_ui grant, optional waitMs, no prior read). Nodes long-click at ≥500 ms.',
-  phone_swipe: 'Swipe in physical pixels.',
-  phone_gesture: 'Continuous [x,y] pixel path. holdMs for drag, secondPath for pinch. Requires accessibility and own grant.',
-  phone_input: 'Set text without submitting. Use focus, nodeId or unique exact target (phone_ui grant, optional waitMs).',
+  phone_location: 'Current coordinates and accuracy, possibly approximate.',
+  phone_ui: 'Foreground UI, no app argument. Text only → textOnly=true. Controls, coordinates or flags → compact=true. Use compact=false only if every raw field is requested. IDs expire on reread/change/reconnect.',
+  phone_screenshot: `Screenshot. Touch pixels are round(x/scaleX), round(y/scaleY). Over maxBytes use ${thumbnail}.`,
+  phone_open_app: 'Launch an authorized packageName from phone_apps.',
+  phone_tap: 'Choose one of target (phone_ui grant, no prior read), nodeId or physical x+y. durationMs holds coordinates (default 50), long-clicks nodes at ≥500 ms.',
+  phone_swipe: 'Straight swipe in physical pixels from (fromX,fromY) to (toX,toY).',
+  phone_gesture: 'Moving [x,y] pixel paths with distinct starts. holdMs for drag, secondPath for pinch. Requires accessibility and own grant.',
+  phone_input: 'Type without submitting. Focus needs only packageName and text. Or add target (phone_ui grant) or nodeId.',
   phone_back: 'Back from expected foreground app.',
   phone_key: 'packageName checks foreground. All windows need operation access. ENTER may submit.',
-  phone_batch: 'Share packageName. UI reads/actions invalidate nodeId. Use target. Sequence stops on error. delayMs before step. Parallel distinct reads only, no delays. One binary max. Never replay.',
+  phone_batch: 'Combine steps or delay one call. Share packageName. Sequence stops on error. Parallel reads only, no repeated tools or delayMs. After phone_ui/actions use target, never nodeId. One phone_screenshot or phone_media_read max. Never replay.',
 };
 const errorFields = { code: z.string().max(80), message: z.string().max(1000), outcomeUnknown: z.boolean().optional() };
 const success = z.object({ ok: z.literal(true), data: z.unknown() }).strict();

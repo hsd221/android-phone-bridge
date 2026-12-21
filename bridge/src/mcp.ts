@@ -9,14 +9,22 @@ export type Caller = (tool: ToolName, args: unknown, signal?: AbortSignal) => Pr
 
 // 只在 MCP 入口改变单次读取的默认值。直连 API 沿用原协议，批内默认值由手机处理。
 const compact = z.boolean().default(true);
-const uiInput = toolInputs.phone_ui.safeExtend({ compact, textOnly: z.boolean().optional() })
-  .refine(args => !args.textOnly || args.compact, 'textOnly conflicts with compact=false');
+const uiInput = toolInputs.phone_ui.safeExtend({
+  compact: compact.describe('Keep true for nodeId, bounds and state. Missing enabled=true, other flags=false.'),
+  textOnly: z.boolean().optional().describe('Labels only, no nodes. Never combine with compact=false.'),
+}).refine(args => !args.textOnly || args.compact, 'textOnly conflicts with compact=false');
 const mcpInputs = {
   ...toolInputs,
-  phone_status: toolInputs.phone_status.safeExtend({ compact }),
-  phone_apps: toolInputs.phone_apps.safeExtend({ compact }),
-  phone_notifications: toolInputs.phone_notifications.safeExtend({ compact }),
-  phone_media: toolInputs.phone_media.safeExtend({ compact }),
+  phone_status: toolInputs.phone_status.safeExtend({
+    compact: compact.describe('false adds permissions, tools, versions, Shizuku and unlock diagnostics.'),
+  }),
+  phone_apps: toolInputs.phone_apps.safeExtend({ compact: compact.describe('true for label/packageName. false adds versions.') }),
+  phone_notifications: toolInputs.phone_notifications.safeExtend({
+    compact: compact.describe('true for app/time/title/text. false adds IDs, category, ongoing and clearable.'),
+  }),
+  phone_media: toolInputs.phone_media.safeExtend({
+    compact: compact.describe('true for name/size/MIME/date/uri. false adds relativePath and type.'),
+  }),
   phone_media_read: mediaReadInput,
   phone_ui: uiInput,
   phone_batch: batchInputFor({ ...toolInputs, phone_ui: uiInput }),

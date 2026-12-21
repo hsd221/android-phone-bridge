@@ -70,21 +70,37 @@ test('MCP advertises focused reads and validates exclusive targets before callin
     await server.connect(remote);
     await client.connect(local);
     const { tools } = await client.listTools();
-    const apps = tools.find(item => item.name === 'phone_apps')!;
+    const findTool = (name: string) => tools.find(item => item.name === name)!;
+    const apps = findTool('phone_apps');
     assert.deepEqual(Object.keys(apps.inputSchema.properties!).sort(), ['compact', 'includeSystem', 'limit', 'offset', 'query']);
     for (const tool of tools) {
       assert.equal(tool.inputSchema.type, 'object');
       assert.equal(tool.inputSchema.additionalProperties, false);
       assert.equal(tool.annotations?.destructiveHint, !tool.annotations?.readOnlyHint);
     }
-    assert.deepEqual(tools.find(item => item.name === 'phone_tap')?.inputSchema.required, ['packageName']);
-    const description = (name: string) => tools.find(item => item.name === name)!.description!;
+    assert.deepEqual(findTool('phone_tap').inputSchema.required, ['packageName']);
+    const description = (name: string) => findTool(name).description!;
     assert.match(description('phone_tap'), /phone_ui grant/);
     assert.match(description('phone_tap'), /x\+y.*durationMs/);
     assert.match(description('phone_tap'), /500/);
     for (const name of ['phone_file_transfer', 'phone_screenshot', 'phone_media_read']) {
       assert.match(description(name), /onOversize=thumbnail.*thumbnailMaxDimension.*1024/);
     }
+    const hint = (name: string, field: string) =>
+      (findTool(name).inputSchema.properties?.[field] as { description?: string })?.description ?? '';
+    assert.match(hint('phone_ui', 'waitMs'), /query/);
+    assert.match(description('phone_ui'), /textOnly.*compact=false/);
+    assert.match(hint('phone_ui', 'compact'), /nodeId.*bounds/);
+    assert.match(hint('phone_status', 'compact'), /false.*permission/i);
+    assert.match(hint('phone_apps', 'compact'), /false.*version/i);
+    assert.match(hint('phone_notifications', 'compact'), /false.*category/i);
+    assert.match(hint('phone_media', 'compact'), /false.*relativePath/);
+    for (const name of ['phone_tap', 'phone_input']) {
+      assert.match(hint(name, 'waitMs'), /target/);
+      assert.match(hint(name, 'target'), /exact.*viewId/i);
+      assert.match(hint(name, 'nodeId'), /phone_ui/);
+    }
+    assert.match(hint('phone_media_read', 'uri'), /phone_media/);
     const args = { ...app, target: 'Continue', waitMs: 800 };
     const refusal = await client.callTool({ name: 'phone_tap', arguments: { ...args, nodeId: 'old' } });
     assert.equal(refusal.isError, true);
@@ -113,7 +129,9 @@ test('MCP textOnly preserves distinct labels, repeated rows and truncation witho
     await server.connect(remote);
     await client.connect(local);
     const ui = (await client.listTools()).tools.find(tool => tool.name === 'phone_ui')!;
-    assert.deepEqual(ui.inputSchema.properties?.textOnly, { type: 'boolean' });
+    const { description, ...textOnly } = ui.inputSchema.properties?.textOnly as { type: string; description: string };
+    assert.deepEqual(textOnly, { type: 'boolean' });
+    assert.match(description, /compact=false/);
     const call = async (name: string, args: Record<string, unknown>, error = false) => {
       const reply = await client.callTool({ name, arguments: args });
       assert.equal(reply.isError, error);
@@ -125,6 +143,10 @@ test('MCP textOnly preserves distinct labels, repeated rows and truncation witho
     assert(!toolInputs.phone_batch.safeParse({ steps: [step] }).success);
     assert.deepEqual(await call('phone_ui', args), { ok: true, data: expected });
     assert.deepEqual(sent.pop(), { query: 'Save', waitMs: 500, maxNodes: 300, compact: true });
+    for (const options of [{}, { compact: false }]) {
+      assert.deepEqual(await call('phone_ui', options), { ok: true, data });
+      assert.deepEqual(sent.pop(), { maxNodes: 300, compact: options.compact ?? true });
+    }
     assert.deepEqual((await call('phone_ui', { textOnly: false })).data, data);
     assert.deepEqual(sent.pop(), { maxNodes: 300, compact: true });
     const empty = { ...app, capturedAt: 124, truncated: true };

@@ -52,6 +52,12 @@ test('MCP batch keeps successful binary content exactly once, including partial 
     const tool = (await client.listTools()).tools.find(t => t.name === 'phone_batch')!;
     assert.equal(tool.annotations?.destructiveHint, true);
     assert.equal(tool.annotations?.idempotentHint, false);
+    const steps = tool.inputSchema.properties?.steps as {
+      items: { properties: { args: { description: string }; delayMs: { description: string } } };
+    };
+    assert.match(steps.items.properties.args.description, /tool/i);
+    assert.match(steps.items.properties.delayMs.description, /before.*step/i);
+    assert.match(tool.description!, /phone_screenshot.*phone_media_read/);
     const args = { packageName, steps: [screen, tap] };
     const call = (args: unknown) => client.callTool({ name: 'phone_batch', arguments: args as Record<string, unknown> });
     const invalid = await call({ ...args, mode: 'parallel' });
