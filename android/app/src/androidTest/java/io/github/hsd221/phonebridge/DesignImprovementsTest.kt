@@ -109,6 +109,16 @@ class DesignImprovementsTest {
         }
         fail("System windows never stabilized for HOME after IME dismissal")
     }
+    private fun inputReady() {
+        eventually("Fixture input focus did not settle") {
+            val root = PhoneAccessibilityService.instance!!.rootInActiveWindow ?: return@eventually false
+            val focus = root.findFocus(android.view.accessibility.AccessibilityNodeInfo.FOCUS_INPUT) ?: return@eventually false
+            root.packageName?.toString() == fixturePackage &&
+                focus.packageName?.toString() == fixturePackage &&
+                focus.contentDescription?.toString() == "fixture first input" &&
+                focus.isEditable && !focus.isPassword && focus.isVisibleToUser && focus.isEnabled
+        }
+    }
     private fun tabReady() {
         eventually("Fixture input focus and forward target did not settle") {
             val root = PhoneAccessibilityService.instance!!.rootInActiveWindow ?: return@eventually false
@@ -363,7 +373,9 @@ class DesignImprovementsTest {
             assertFalse(screenshot.has("base64"))
             note("PASS: screenshot metadata maps scaled pixels to display pixels.")
             tapNode("description", "fixture first input")
+            inputReady()
             ok("phone_input", JSONObject().put("packageName", fixturePackage).put("text", "synthetic form input"))
+            inputReady()
             assertEquals("accessibility", ok("phone_key", JSONObject().put("key", "ENTER")).getString("path"))
             fixtureStatus("editor submitted")
             tapNode("description", "fixture first input")
