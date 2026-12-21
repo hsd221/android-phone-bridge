@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const PROTOCOL_VERSION = 1;
-export const BRIDGE_VERSION = '0.4.1-pre.1';
+export const BRIDGE_VERSION = '0.4.1';
 export const WS_PAYLOAD_BYTES = 12 * 1024 * 1024;
 // 给 Base64、JSON 转义和元数据保留空间。大文件走分块传输。
 export const inlineBytes = z.number().int().min(1).max(WS_PAYLOAD_BYTES * 2 / 3);

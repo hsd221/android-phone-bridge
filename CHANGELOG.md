@@ -4,7 +4,7 @@
 
 All notable user-facing changes to Android Phone Bridge are documented in this file.
 
-## [0.4.1-pre.1] - 2026-12-21
+## [0.4.1] - 2026-12-22
 
 ### Added
 - **Shared-folder file transfer (2 new MCP tools, 23 total)**:
@@ -12,12 +12,19 @@ All notable user-facing changes to Android Phone Bridge are documented in this f
   - `phone_file_transfer`: Separately authorized non-overwriting copy in either direction (`phone_to_bridge` / `bridge_to_phone`) over chunked WebSocket frames; excluded from `phone_batch` and automatic retries.
 - **Bridge config & Android folder picker**: Added optional `transferDir`, `maxFileBytes` (64 MiB default), and `defaultImageBytes` in Bridge config, plus **Access → File transfers** folder selection and revoke controls on Android.
 - **Image size limits & phone-side thumbnails**: Added `maxBytes` (1 byte–8 MiB inline; defaults 1 MiB for `phone_media_read`, 6 MiB for `phone_screenshot`), `onOversize: "thumbnail"`, and `thumbnailMaxDimension` (1–2048 px, default 1024) on `phone_media_read` images, `phone_screenshot`, and `phone_to_bridge` transfers to return a JPEG preview within budget while keeping original files unchanged.
+- **On-demand screen text (`textOnly`)**: Added `textOnly` to `phone_ui` (single reads and `phone_batch`) to return distinct visible labels with password redaction, timing, and truncation metadata without changing the phone protocol.
 
 ### Changed
+- **Compact MCP defaults & focused discovery**: Defaulted frequent MCP read tools to compact payloads (pass `compact: false` for full direct responses, grants, versions, or UI fields), trimmed redundant tool discovery metadata, deferred image byte budgets to the running Bridge, and refined field descriptions to guide focused reads and valid arguments.
+- **Bridge validator reuse**: Reused request and per-connection WebSocket receipt validators while keeping device-specific checks local to each socket.
 - **Compatibility**: Using the new file tools, thumbnail options, or screenshot byte limits requires updating both Bridge and the Android app; existing configuration and pairing data remain compatible.
 
+### Fixed
+- **Concise MCP argument feedback**: Reported one-based argument corrections before dispatch without echoing regexes, supplied keys, or full batch tool dumps.
+- **Tool input clarity & diagnostics**: Clarified tool inputs, reported action paths, media sizes, and UI truncation causes, and standardized byte units in the English media size error.
+
 ### Docs
-- Added the Glama MCP server score badge to both READMEs and documented file transfer and image sizing options.
+- Added the Glama MCP server score badge to both READMEs and documented file transfer, image sizing, compact read defaults, and `textOnly`.
 
 ## [0.4.0] - 2026-12-19
 
