@@ -2,8 +2,8 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError,
   type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { batchInputFor, BRIDGE_VERSION, failure, invalidArguments, isBatchInput, isOperation, isTool, mapBatchResult, toolDescriptions, toolInputs,
-  type ToolName, type ToolResult } from './protocol.js';
+import { batchInputFor, BRIDGE_VERSION, failure, invalidArguments, isBatchInput, isOperation, isTool, mapBatchResult,
+  mediaReadInput, toolDescriptions, toolInputs, type ToolName, type ToolResult } from './protocol.js';
 
 export type Caller = (tool: ToolName, args: unknown, signal?: AbortSignal) => Promise<ToolResult>;
 
@@ -17,6 +17,7 @@ const mcpInputs = {
   phone_apps: toolInputs.phone_apps.safeExtend({ compact }),
   phone_notifications: toolInputs.phone_notifications.safeExtend({ compact }),
   phone_media: toolInputs.phone_media.safeExtend({ compact }),
+  phone_media_read: mediaReadInput,
   phone_ui: uiInput,
   phone_batch: batchInputFor({ ...toolInputs, phone_ui: uiInput }),
 };
@@ -26,7 +27,9 @@ const tools = (Object.keys(mcpInputs) as ToolName[]).map(name => {
   const { $schema, ...schema } = z.toJSONSchema(mcpInputs[name], { io: 'input' });
   const operation = isOperation(name);
   return { name, description: toolDescriptions[name], inputSchema: schema as Tool['inputSchema'],
-    annotations: { readOnlyHint: !operation, destructiveHint: operation, idempotentHint: !operation } };
+    annotations: operation
+      ? { readOnlyHint: false, destructiveHint: true, idempotentHint: false }
+      : { readOnlyHint: true, destructiveHint: false } };
 });
 
 export function createMcpServer(call: Caller) {
@@ -58,8 +61,7 @@ export function createMcpServer(call: Caller) {
       const data = uiText(result.data);
       return content(data ? { ok: true, data } : failure('BRIDGE_PROTOCOL_ERROR', 'Invalid UI result'));
     }
-    // 让常驻 Bridge 区分未指定的图片上限和显式传入的 1 MiB（包括 stdio 转发）。
-    const result = await call(tool, tool === 'phone_media_read' ? params.arguments : input.data, extra.signal);
+    const result = await call(tool, input.data, extra.signal);
     if (!result.ok || !isBinary(tool)) return content(result);
     const metadata = appendBinary(blocks, tool, result.data);
     return metadata ? content({ ok: true, data: metadata }, blocks)

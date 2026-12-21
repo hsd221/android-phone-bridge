@@ -40,6 +40,9 @@ const mediaUri = z.string().max(80).regex(mediaUriPattern).refine(value => {
   const match = mediaUriPattern.exec(value);
   return match?.[0] === value && BigInt(match[2]!) <= 9223372036854775807n;
 }, 'Media ID must fit a positive signed 64-bit integer');
+// MCP 端保留省略的上限，由常驻 Bridge 决定是否应用 defaultImageBytes。
+export const mediaReadInput = z.object({ uri: mediaUri, maxBytes: inlineBytes.optional(), ...imageOptions }).strict()
+  .refine(v => validImageOptions(v) && (v.onOversize !== 'thumbnail' || v.uri.includes('/images/')), 'Thumbnail options require an image and onOversize=thumbnail');
 const singleInputs = {
   phone_status: z.object({ compact }).strict(),
   phone_device_info: z.object({}).strict(),
@@ -49,8 +52,7 @@ const singleInputs = {
   phone_clipboard: z.object({}).strict(),
   phone_set_clipboard: z.object({ text: inputText }).strict(),
   phone_media: z.object({ kind: z.enum(['images', 'videos', 'all']).default('all'), limit: z.number().int().min(1).max(100).default(50), compact }).strict(),
-  phone_media_read: z.object({ uri: mediaUri, maxBytes: inlineBytes.default(1048576), ...imageOptions }).strict()
-    .refine(v => validImageOptions(v) && (v.onOversize !== 'thumbnail' || v.uri.includes('/images/')), 'Thumbnail options require an image and onOversize=thumbnail'),
+  phone_media_read: mediaReadInput.safeExtend({ maxBytes: inlineBytes.default(1048576) }),
   phone_file_list: z.object({ side: z.enum(['phone', 'bridge']), path: filePath.optional(),
     limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).max(100000).default(0) }).strict(),
   phone_file_transfer: z.object({ direction: z.enum(['phone_to_bridge', 'bridge_to_phone']),
@@ -129,33 +131,34 @@ export type BatchArgs = z.infer<typeof batchInput>;
 export const toolInputs = { ...singleInputs, phone_batch: batchInput } as const;
 export type ToolName = keyof typeof toolInputs;
 // 仅用于已通过对应 schema 校验的参数，空对象工具的推断类型也允许用任意字符串索引。
-export function isBatchInput(args: z.infer<(typeof toolInputs)[ToolName]>): args is BatchArgs {
+export function isBatchInput(args: z.infer<(typeof toolInputs)[ToolName] | typeof mediaReadInput>): args is BatchArgs {
   return 'steps' in args && Array.isArray(args.steps);
 }
+const thumbnail = 'onOversize=thumbnail (thumbnailMaxDimension default 1024)';
 export const toolDescriptions: Record<ToolName, string> = {
-  phone_status: 'Connection, pause and screen. compact=false for grants, versions, unlock and tools.',
-  phone_device_info: 'Read model, Android, battery, display, locale and time zone.',
-  phone_apps: 'Find launchable apps by label/package substring. Page with nextOffset. compact=false adds versions.',
-  phone_notifications: 'Authorized notifications with app, time and text. compact=false adds metadata.',
-  phone_clipboard: 'Read clipboard text while unlocked. CLIPBOARD_UNAVAILABLE may mean empty or access denied.',
+  phone_status: 'Connection, pauses, screen. compact=false adds grants, versions, unlock and tools.',
+  phone_device_info: 'Model, Android, battery, display, locale, timezone.',
+  phone_apps: 'Search launchable apps by label/package substring. Page via nextOffset. compact=false adds versions.',
+  phone_notifications: 'Authorized notifications. compact=false adds metadata.',
+  phone_clipboard: 'Read while unlocked. Unavailable may mean empty or denied.',
   phone_set_clipboard: 'Replace clipboard text.',
-  phone_media: 'Recent media with URI for phone_media_read. compact=false adds paths and type.',
-  phone_media_read: 'Read a phone_media URI. Above maxBytes, images allow onOversize=thumbnail (thumbnailMaxDimension defaults to 1024).',
-  phone_file_list: 'List a shared folder on side phone or bridge. Omit path for root. Use relative paths and nextOffset for pagination.',
-  phone_file_transfer: 'Copy relative file paths including names. No overwrite or retry. For phone_to_bridge images over maxBytes use onOversize=thumbnail (JPEG, thumbnailMaxDimension defaults to 1024).',
-  phone_unlock: 'Unlock with local credentials only. Requires opt-in. Never retry automatically.',
-  phone_lock: 'Request lock with separate grant. Check phone_status.screen for completion. Never replay uncertain actions.',
-  phone_location: 'Get current location (possibly approximate).',
-  phone_ui: 'Read UI. textOnly returns labels without nodes. query matches text, description or viewId substrings. waitMs requires query. compact=false for all fields. IDs expire on reread, change or reconnect.',
-  phone_screenshot: 'Screenshot. Divide x,y by scaleX,scaleY for physical pixels. Over maxBytes use onOversize=thumbnail (thumbnailMaxDimension defaults to 1024).',
+  phone_media: 'Recent URIs for phone_media_read. compact=false adds paths/type.',
+  phone_media_read: `Read phone_media URI. Oversized images allow ${thumbnail}.`,
+  phone_file_list: 'Shared folder. Relative path defaults to root. Page via nextOffset.',
+  phone_file_transfer: `Copy relative paths including filenames. No overwrite/retry. Oversized phone_to_bridge images support ${thumbnail}.`,
+  phone_unlock: 'Opt-in unlock with local credentials only. Never retry automatically.',
+  phone_lock: 'Separate grant. Verify phone_status.screen. Never replay uncertain actions.',
+  phone_location: 'Current, possibly approximate location.',
+  phone_ui: 'textOnly for labels. query matches text/description/viewId substrings and enables waitMs. compact=false for all fields. IDs expire on reread/change/reconnect.',
+  phone_screenshot: `Divide image x,y by scaleX,scaleY for physical pixels. Over maxBytes use ${thumbnail}.`,
   phone_open_app: 'Launch an authorized app.',
-  phone_tap: 'Tap by nodeId, physical x+y or unique exact target (text, description or viewId). target needs phone_ui grant, no prior read. waitMs only with target. durationMs (50–2000, default 50) sets coordinate hold time. Nodes long-click at ≥500 ms.',
-  phone_swipe: 'Swipe in physical screen pixels.',
-  phone_gesture: 'Trace [x,y] pixels continuously. holdMs for dragging, secondPath for pinch/zoom. Needs accessibility and its own grant.',
+  phone_tap: 'Tap nodeId, physical x+y (durationMs hold, 50–2000, default 50), or unique exact target (text/description/viewId, phone_ui grant, optional waitMs, no prior read). Nodes long-click at ≥500 ms.',
+  phone_swipe: 'Swipe in physical pixels.',
+  phone_gesture: 'Continuous [x,y] pixel path. holdMs for drag, secondPath for pinch. Requires accessibility and own grant.',
   phone_input: 'Set text without submitting. Use focus, nodeId or unique exact target (phone_ui grant, optional waitMs).',
-  phone_back: 'Go back from the expected foreground app.',
-  phone_key: 'Send a key. packageName asserts the foreground app. All windows need operation access. ENTER may submit.',
-  phone_batch: 'Share packageName. Use target after UI reads/actions invalidate nodeId. Sequence stops on error. delayMs precedes a step. Parallel requires distinct reads without delay. One binary max. Never replay.',
+  phone_back: 'Back from expected foreground app.',
+  phone_key: 'packageName checks foreground. All windows need operation access. ENTER may submit.',
+  phone_batch: 'Share packageName. UI reads/actions invalidate nodeId. Use target. Sequence stops on error. delayMs before step. Parallel distinct reads only, no delays. One binary max. Never replay.',
 };
 const errorFields = { code: z.string().max(80), message: z.string().max(1000), outcomeUnknown: z.boolean().optional() };
 const success = z.object({ ok: z.literal(true), data: z.unknown() }).strict();

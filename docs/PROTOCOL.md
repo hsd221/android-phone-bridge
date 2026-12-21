@@ -180,7 +180,7 @@ Authorization: Bearer <phone-token>
 | 把 PDF 复制到手机 | `phone_file_transfer` | `{"direction":"bridge_to_phone","bridgePath":"report.pdf","phonePath":"Inbox/report.pdf"}` |
 | 把照片传到 Bridge，最多 512 KiB | `phone_file_transfer` | `{"direction":"phone_to_bridge","phonePath":"Pictures/camera.jpg","bridgePath":"photo.jpg","maxBytes":524288,"onOversize":"thumbnail","thumbnailMaxDimension":960}` |
 
-读取媒体图片和截图时，`maxBytes` 优先于 `defaultImageBytes`。两项都省略时，媒体读取默认 1 MiB，截图默认 6 MiB。为在 WebSocket 单条 12 MiB 预算内留出 Base64 和 JSON 空间，内联结果允许 1–8388608 字节。批量调用仍共用 10 MiB 序列化结果预算。更大的原图可走文件传输。
+读取媒体图片和截图时，`maxBytes` 优先于 `defaultImageBytes`。要使用常驻 Bridge 的设置，请省略 `maxBytes`，MCP 工具目录不会填入固定上限。两项都省略时，媒体读取默认 1 MiB，截图默认 6 MiB。为在 WebSocket 单条 12 MiB 预算内留出 Base64 和 JSON 空间，内联结果允许 1–8388608 字节。批量调用仍共用 10 MiB 序列化结果预算。更大的原图可走文件传输。
 
 上述图片调用和手机向 Bridge 发送图片都支持 `onOversize`，默认为 `error`。选择 `thumbnail` 时，仅在原图超限后由手机生成 JPEG。`thumbnailMaxDimension` 指定最长边 1–2048 像素，默认 1024。手机保留纵横比，必要时继续降低质量和尺寸。缩略图结果含 `thumbnail: true`、`mimeType: "image/jpeg"`、`width` 和 `height`。指定的目标文件名保持不变。原文件不受影响，超限时不会返回截断内容。视频和 Bridge 向手机传输不支持缩略图。
 

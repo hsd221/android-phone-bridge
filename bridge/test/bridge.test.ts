@@ -224,6 +224,9 @@ test('HTTP and stdio apply the configured image budget only to omitted image lim
       ws.send(JSON.stringify({ type: 'result', id: req.id, deviceId: f.deviceId, result }));
     });
     for (const client of [http, stdio]) {
+      const mediaTool = (await client.listTools()).tools.find(tool => tool.name === 'phone_media_read')!;
+      // 客户端可能会填充目录里的 default，覆盖常驻 Bridge 的 defaultImageBytes。
+      assert.deepEqual(mediaTool.inputSchema.properties?.maxBytes, { type: 'integer', minimum: 1, maximum: 8388608 });
       const call = async (name: string, args: Record<string, unknown>, expected: unknown) => {
         const reply = await client.callTool({ name, arguments: args });
         assert.equal(reply.isError, false);
