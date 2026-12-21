@@ -75,30 +75,29 @@ class DeviceSmokeTest {
         }
         fail("MainActivity did not stably resume before $phase; scenario=${scenario.state}")
     }
-    private fun backWindowState(): Pair<String?, Boolean> {
+    private fun activeWindowState(): Pair<String?, Boolean> {
         val accessibility = PhoneAccessibilityService.instance ?: error("Accessibility service disconnected during navigation")
         return accessibility.rootInActiveWindow?.packageName?.toString() to accessibility.windows.any {
             it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_INPUT_METHOD
         }
     }
-    private suspend fun awaitHomeAfterAcceptedBack() {
-        val expected = homePackage
+    private suspend fun awaitForeground(expected: String, phase: String) {
         val deadline = android.os.SystemClock.elapsedRealtime() + 15000
         var stableSince = 0L
         var last: Pair<String?, Boolean>? = null
         while (android.os.SystemClock.elapsedRealtime() < deadline) {
-            last = backWindowState()
+            last = activeWindowState()
             val now = android.os.SystemClock.elapsedRealtime()
             if (last == (expected to false)) {
                 if (stableSince == 0L) stableSince = now
                 if (now - stableSince >= 300) {
-                    note("PASS: accepted BACK settled at HOME=$expected with no IME before opening Bridge settings.")
+                    note("PASS: $phase settled at $expected with no IME.")
                     return
                 }
             } else stableSince = 0L
             delay(100)
         }
-        fail("Accepted BACK did not settle at HOME before opening settings; expected=$expected, observed=$last")
+        fail("$phase did not settle at expected=$expected with no IME, observed=$last")
     }
     private fun mcp(tool: String, args: JSONObject = JSONObject()): JSONObject {
         val request = JSONObject().put("jsonrpc", "2.0").put("id", requestId.incrementAndGet()).put("method", "tools/call")
@@ -333,12 +332,13 @@ class DeviceSmokeTest {
             assertAccessibilityAction(ok("phone_swipe", swipe()))
             awaitUi()
             ok("phone_location", JSONObject().put("timeoutMs", 20000))
-            denied("APP_DENIED", "phone_open_app", JSONObject().put("packageName", "com.android.settings"))
+            val settings = "com.android.settings"
+            denied("APP_DENIED", "phone_open_app", JSONObject().put("packageName", settings))
             shell("am start -a android.settings.SETTINGS")
-            delay(1000)
+            // 先确认设置窗口就绪，再单次检查授权，避免把窗口切换中的暂时不可读当成拒绝访问。
+            awaitForeground(settings, "Settings launch")
             denied("APP_DENIED", "phone_ui")
             denied("APP_DENIED", "phone_screenshot")
-            val settings = "com.android.settings"
             assertTrue(settings in PhoneAccessibilityService.instance!!.deniedApps.snapshot())
             assertFalse(fullStatus().getJSONObject("apps").has(settings))
             prefs.setPermissions(mapOf(settings to AppAccess(read = true)), mode = AppMode.BLOCKLIST)
@@ -393,11 +393,12 @@ class DeviceSmokeTest {
             assertFalse("Reconnect did not close the previous session", BridgeService.connected)
             awaitConnection("Phone did not reconnect after an explicit reconnect")
             ok("phone_open_app", app()); awaitUi()
-            note("Smoke navigation before BACK: active=${backWindowState().first}, ime=${backWindowState().second}")
+            val (active, ime) = activeWindowState()
+            note("Smoke navigation before BACK: active=$active, ime=$ime")
             assertAccessibilityAction(ok("phone_back", app()))
             // GLOBAL_ACTION_BACK is only accepted at return. Observe its completion
             // before starting MainActivity, so the pending BACK cannot close that new screen.
-            awaitHomeAfterAcceptedBack()
+            awaitForeground(homePackage, "Accepted BACK")
             if (arguments.getString("shizuku") == "true") {
                 authorizeShizuku()
                 prefs.shizukuEnabled = true; delay(200)
