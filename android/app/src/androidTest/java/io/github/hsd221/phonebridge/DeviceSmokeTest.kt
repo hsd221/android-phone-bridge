@@ -25,6 +25,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ConnectionPool
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -198,6 +199,23 @@ class DeviceSmokeTest {
         assertTrue(data.getBoolean("accepted"))
         assertEquals("accessibility", data.getString("path"))
     }
+    private fun verifyTargetBatch() {
+        val steps = JSONArray()
+        fun step(tool: String, args: JSONObject) {
+            steps.put(JSONObject().put("tool", tool).put("args", args))
+        }
+        step("phone_input", JSONObject().put("target", "测试输入框").put("text", "batch smoke").put("waitMs", 3000))
+        step("phone_tap", JSONObject().put("target", "确认测试").put("waitMs", 3000))
+        step("phone_ui", JSONObject().put("query", "已确认：batch smoke").put("waitMs", 3000).put("textOnly", true))
+        val results = ok("phone_batch", app().put("steps", steps)).getJSONArray("results")
+        assertEquals(3, results.length())
+        for (i in 0..1) assertAccessibilityAction(results.getJSONObject(i).getJSONObject("data"))
+        val read = results.getJSONObject(2).getJSONObject("data")
+        assertEquals(demo, read.getString("packageName"))
+        assertFalse(read.has("nodes"))
+        assertEquals("已确认：batch smoke", read.getJSONArray("texts").getString(0))
+        note("PASS: one MCP batch set text, tapped by target and verified a filtered text-only result.")
+    }
     private fun shell(command: String): String = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES).executeShellCommand(command)
         .use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes().toString(Charsets.UTF_8) }
     private suspend fun chooseDialogAction(label: String) {
@@ -308,6 +326,7 @@ class DeviceSmokeTest {
             val bounds = button.getJSONArray("bounds")
             assertAccessibilityAction(ok("phone_tap", app().put("x", (bounds.getInt(0) + bounds.getInt(2)) / 2)
                 .put("y", (bounds.getInt(1) + bounds.getInt(3)) / 2)))
+            verifyTargetBatch()
             val display = context.resources.displayMetrics
             fun swipe() = app().put("fromX", display.widthPixels / 2).put("toX", display.widthPixels / 2)
                 .put("fromY", display.heightPixels * 3 / 4).put("toY", display.heightPixels / 3).put("durationMs", 400)

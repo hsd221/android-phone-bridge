@@ -200,6 +200,10 @@ Authorization: Bearer <phone-token>
 
 `phone_ui` 的 `query` 按文本、描述或完整资源 ID 做不区分大小写的子串搜索。`actionableOnly: true` 仅保留已启用且可点击、长按、编辑或滚动的节点。每次读屏都会使旧 `nodeId` 失效。
 
+只需要页面文字时，用 MCP 调用 `phone_ui` 并传入 `{"textOnly":true}`，也可用于批次中的读屏步骤。结果包含 `packageName`、`capturedAt`、`truncated`、可选的 `truncationReasons` 和字符串数组 `texts`。按节点遍历顺序依次保留非空文字和描述，同一节点的相同内容只列一次，不同节点的同名内容仍然保留。密码字段显示为 `[redacted]`。
+
+此选项在 MCP 层处理，手机仍按精简模式读取并先应用筛选、等待和 `maxNodes`。仅通过资源 ID 命中的无文字控件不会产生文字条目。需要 `nodeId`、坐标或控件状态时省略 `textOnly`。它不能与 `compact: false` 同时开启。直连 `/api/call` 不接受此选项。
+
 完整快照返回 `truncated: false`。不完整时返回 `truncated: true` 和 `truncationReasons` 数组，可同时包含多个原因。旧手机端可能只返回布尔值。
 
 | 原因 | 含义 |
@@ -229,10 +233,13 @@ Authorization: Bearer <phone-token>
   "steps": [
     {"tool": "phone_open_app"},
     {"tool": "phone_input", "args": {"target": "com.example.app:id/search", "text": "示例", "waitMs": 3000}},
-    {"tool": "phone_ui", "args": {"actionableOnly": true, "maxNodes": 30}}
+    {"tool": "phone_tap", "args": {"target": "搜索", "waitMs": 1500}},
+    {"tool": "phone_ui", "args": {"query": "结果", "waitMs": 3000, "textOnly": true}}
   ]
 }
 ```
+
+上例通过一次 MCP 调用打开应用、填入文字、点击搜索并等待结果文字。已知唯一目标时可直接用 `target` 和 `waitMs`。目标不确定时先用 `phone_ui` 观察，拿到新的 `nodeId` 后再决定下一步。
 
 - **预检与逐项核验**：Bridge 与手机在执行前校验全部参数；手机先检查整批工具与显式包名授权，每步执行时再次校验授权、暂停、连接与剩余期限。不支持嵌套调用，也不包含 `phone_lock` 与 `phone_unlock`。批内若已有读屏或操作步骤，后续步骤不能使用先前获取的 `nodeId`（请改用 `target`）。
 - **`sequence` 模式**：遇首个错误停止，不回滚已完成动作；各步可在 `args` 外指定 `delayMs`（0–5000），全批共用原请求截止时间。

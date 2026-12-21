@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createMcpServer } from '../src/mcp.js';
-import { toolInputs } from '../src/protocol.js';
+import { toolInputs, type ToolResult } from '../src/protocol.js';
 
 const app = { packageName: 'com.example.app' };
 
@@ -92,5 +92,64 @@ test('MCP advertises focused reads and validates exclusive targets before callin
     assert(!JSON.stringify(refusal).includes('Continue'), 'validation errors must not echo target text');
     assert.equal((await client.callTool({ name: 'phone_tap', arguments: args })).isError, false);
     assert.deepEqual(sent, [{ name: 'phone_tap', args }]);
+  } finally { await client.close(); await server.close(); }
+});
+
+test('MCP textOnly preserves distinct labels, repeated rows and truncation without leaking node data', async () => {
+  const long = '𠮷'.repeat(1000);
+  const details = { ...app, capturedAt: 123, truncated: true, truncationReasons: ['maxNodes', 'missingChild'] };
+  const data = { ...details, snapshotId: 'private', nodes: [
+    { text: 'Save', description: 'Save', nodeId: 'private' }, { description: 'Back' },
+    { text: 'Save', description: 'Confirm' }, { viewId: 'private' }, { text: long },
+    { password: true, text: 'private', description: 'private' },
+  ] };
+  const expected = { ...details, texts: ['Save', 'Back', 'Save', 'Confirm', long, '[redacted]'] };
+  let result: ToolResult = { ok: true, data };
+  const sent: unknown[] = [];
+  const server = createMcpServer(async (_, args) => { sent.push(args); return result; });
+  const client = new Client({ name: 'text-only-test', version: '1' });
+  const [local, remote] = InMemoryTransport.createLinkedPair();
+  try {
+    await server.connect(remote);
+    await client.connect(local);
+    const ui = (await client.listTools()).tools.find(tool => tool.name === 'phone_ui')!;
+    assert.deepEqual(ui.inputSchema.properties?.textOnly, { type: 'boolean' });
+    const call = async (name: string, args: Record<string, unknown>, error = false) => {
+      const reply = await client.callTool({ name, arguments: args });
+      assert.equal(reply.isError, error);
+      return JSON.parse((reply.content as { text: string }[])[0]!.text);
+    };
+    const args = { query: 'Save', waitMs: 500, textOnly: true };
+    const step = { tool: 'phone_ui', args };
+    assert(!toolInputs.phone_ui.safeParse(args).success);
+    assert(!toolInputs.phone_batch.safeParse({ steps: [step] }).success);
+    assert.deepEqual(await call('phone_ui', args), { ok: true, data: expected });
+    assert.deepEqual(sent.pop(), { query: 'Save', waitMs: 500, maxNodes: 300, compact: true });
+    assert.deepEqual((await call('phone_ui', { textOnly: false })).data, data);
+    assert.deepEqual(sent.pop(), { maxNodes: 300, compact: true });
+    const empty = { ...app, capturedAt: 124, truncated: true };
+    result = { ok: true, data: { results: [{ ok: true, data: { ...empty, nodes: [] } }, { ok: true, data }] } };
+    const mixed = await call('phone_batch', { steps: [step, { tool: 'phone_ui', args: { compact: false } }] });
+    assert.deepEqual(mixed.data.results, [{ ok: true, data: { ...empty, texts: [] } }, { ok: true, data }]);
+    assert.equal(sent.length, 1);
+    sent.pop();
+    const failed = { code: 'APP_CHANGED', message: 'Synthetic refusal', outcomeUnknown: true };
+    const action = { tool: 'phone_tap', args: { target: 'Save' } };
+    result = { ok: false, error: { ...failed, step: 2, results: [{ ok: true, data }, { ok: false, error: failed }] } };
+    const partial = await call('phone_batch', { ...app, steps: [step, action] }, true);
+    assert.deepEqual(partial.error, { ...failed, step: 2, results: [{ ok: true, data: expected }, { ok: false, error: failed }] });
+    assert.deepEqual(sent.pop(), { ...app, mode: 'sequence', steps: [{ tool: 'phone_ui', args: { query: 'Save', waitMs: 500 } }, action] });
+    for (const invalid of [{ textOnly: 1 }, { textOnly: true, compact: false }, { textOnly: true, waitMs: 10 }]) {
+      assert.equal((await call('phone_ui', invalid, true)).error.code, 'INVALID_ARGUMENT');
+      const batch = await call('phone_batch', { ...app, steps: [action, { tool: 'phone_ui', args: invalid }] }, true);
+      assert.equal(batch.error.step, 2);
+    }
+    assert.equal(sent.length, 0);
+    result = { ok: true, data: { ...details, nodes: [null] } };
+    assert.equal((await call('phone_ui', args, true)).error.code, 'BRIDGE_PROTOCOL_ERROR');
+    result = { ok: true, data: { results: [{ ok: true, data: { accepted: true } }, result] } };
+    const malformed = await call('phone_batch', { ...app, steps: [action, step] }, true);
+    assert.equal(malformed.error.code, 'BRIDGE_PROTOCOL_ERROR');
+    assert.equal(malformed.error.outcomeUnknown, true);
   } finally { await client.close(); await server.close(); }
 });

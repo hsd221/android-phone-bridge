@@ -201,6 +201,10 @@ The five tools below default to `compact: true` on MCP (HTTP and stdio), both st
 
 `phone_ui` matches `query` against text, description, or full view ID (case-insensitive substring). `actionableOnly: true` selects enabled clickable, long-clickable, editable, or scrollable controls. Any new UI read invalidates prior `nodeId`s.
 
+To read page text, pass `{"textOnly":true}` to `phone_ui` over MCP, including in a batch step. The result includes `packageName`, `capturedAt`, `truncated`, optional `truncationReasons` and a `texts` array of strings. Each node contributes its nonempty text and distinct description in traversal order. Identical labels on different nodes are preserved. Passwords appear as `[redacted]`.
+
+MCP extracts the labels after the phone applies filtering, waiting and `maxNodes` in compact mode. A node matched only by view ID can have no labels. Omit `textOnly` to get node IDs, coordinates and control state. `textOnly: true` conflicts with `compact: false`. Direct `/api/call` requests do not accept `textOnly`.
+
 Complete snapshots return `truncated: false`. Incomplete snapshots return `truncated: true` and a `truncationReasons` array with one or more of the following values. Older phones may return only the boolean.
 
 | Reason | Meaning |
@@ -230,10 +234,13 @@ Default `mode` is `sequence`:
   "steps": [
     {"tool": "phone_open_app"},
     {"tool": "phone_input", "args": {"target": "com.example.app:id/search", "text": "example", "waitMs": 3000}},
-    {"tool": "phone_ui", "args": {"actionableOnly": true, "maxNodes": 30}}
+    {"tool": "phone_tap", "args": {"target": "Search", "waitMs": 1500}},
+    {"tool": "phone_ui", "args": {"query": "Results", "waitMs": 3000, "textOnly": true}}
   ]
 }
 ```
+
+This single MCP call launches an app, fills a field, taps Search and waits for the result label. Use `target` and `waitMs` for known unique controls. When the choice depends on the screen, inspect `phone_ui` first and use a fresh `nodeId` for the next action.
 
 - **Upfront & per-step validation**: Both Bridge and phone validate all step schemas before starting; the phone pre-checks tool and explicit package grants before step 1 and re-checks grants, pauses, connection, and remaining deadline at each step. No nested batches; `phone_lock` and `phone_unlock` cannot run inside batches. `nodeId` cannot be used after a UI read or operation step within the same batch (use `target` instead).
 - **`sequence` mode**: Stops on the first error without rolling back completed steps; supports per-step `delayMs` (`0`–`5000`). All steps share the single request deadline.

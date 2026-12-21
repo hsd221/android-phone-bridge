@@ -2,20 +2,23 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ErrorCode, ListToolsRequestSchema, McpError,
   type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { BRIDGE_VERSION, failure, invalidArguments, isBatchInput, isOperation, isTool, mapBatchResult, toolDescriptions, toolInputs,
+import { batchInputFor, BRIDGE_VERSION, failure, invalidArguments, isBatchInput, isOperation, isTool, mapBatchResult, toolDescriptions, toolInputs,
   type ToolName, type ToolResult } from './protocol.js';
 
 export type Caller = (tool: ToolName, args: unknown, signal?: AbortSignal) => Promise<ToolResult>;
 
 // 只在 MCP 入口改变单次读取的默认值。直连 API 沿用原协议，批内默认值由手机处理。
 const compact = z.boolean().default(true);
+const uiInput = toolInputs.phone_ui.safeExtend({ compact, textOnly: z.boolean().optional() })
+  .refine(args => !args.textOnly || args.compact, 'textOnly conflicts with compact=false');
 const mcpInputs = {
   ...toolInputs,
   phone_status: toolInputs.phone_status.safeExtend({ compact }),
   phone_apps: toolInputs.phone_apps.safeExtend({ compact }),
   phone_notifications: toolInputs.phone_notifications.safeExtend({ compact }),
   phone_media: toolInputs.phone_media.safeExtend({ compact }),
-  phone_ui: toolInputs.phone_ui.safeExtend({ compact }),
+  phone_ui: uiInput,
+  phone_batch: batchInputFor({ ...toolInputs, phone_ui: uiInput }),
 };
 
 // 目录从运行时校验规则生成一次。使用 MCP 默认的 JSON Schema 方言，省去每项重复的声明。
@@ -35,19 +38,52 @@ export function createMcpServer(call: Caller) {
     if (!isTool(tool)) throw new McpError(ErrorCode.InvalidParams, 'Unknown phone tool');
     const input = mcpInputs[tool].safeParse(params.arguments ?? {});
     if (!input.success) return content(invalidArguments(input.error));
-    // 让常驻 Bridge 区分未指定的图片上限和显式传入的 1 MiB（包括 stdio 转发）。
-    const result = await call(tool, tool === 'phone_media_read' ? params.arguments : input.data, extra.signal);
     const blocks: CallToolResult['content'] = [];
     if (isBatchInput(input.data)) {
-      const reply = mapBatchResult(input.data, result, (step, data) => appendBinary(blocks, step.tool, data));
+      // textOnly 仅用于投影 MCP 结果，不能透传到严格校验参数的旧版 Bridge 或手机。
+      const steps = input.data.steps.map(step => {
+        if (step.tool !== 'phone_ui' || !step.args || !('textOnly' in step.args)) return step;
+        const { textOnly, ...args } = step.args;
+        return { ...step, args };
+      });
+      const result = await call(tool, { ...input.data, steps }, extra.signal);
+      const reply = mapBatchResult(input.data, result, (step, data) =>
+        step.tool === 'phone_ui' && step.args?.textOnly ? uiText(data) : appendBinary(blocks, step.tool, data));
       return content(reply, reply.ok || reply.error.results ? blocks : []);
     }
+    if (tool === 'phone_ui' && 'textOnly' in input.data) {
+      const { textOnly, ...args } = input.data;
+      const result = await call(tool, args, extra.signal);
+      if (!result.ok || !textOnly) return content(result);
+      const data = uiText(result.data);
+      return content(data ? { ok: true, data } : failure('BRIDGE_PROTOCOL_ERROR', 'Invalid UI result'));
+    }
+    // 让常驻 Bridge 区分未指定的图片上限和显式传入的 1 MiB（包括 stdio 转发）。
+    const result = await call(tool, tool === 'phone_media_read' ? params.arguments : input.data, extra.signal);
     if (!result.ok || !isBinary(tool)) return content(result);
     const metadata = appendBinary(blocks, tool, result.data);
     return metadata ? content({ ok: true, data: metadata }, blocks)
       : content(failure('BRIDGE_PROTOCOL_ERROR', 'Invalid binary result'));
   });
   return server;
+}
+
+const uiSnapshot = z.object({
+  packageName: z.string(), capturedAt: z.number(), truncated: z.boolean(), truncationReasons: z.array(z.string()).optional(),
+  nodes: z.array(z.object({ text: z.string().nullish(), description: z.string().nullish(), password: z.boolean().optional() })).max(500),
+});
+
+function uiText(data: unknown) {
+  const snapshot = uiSnapshot.safeParse(data);
+  if (!snapshot.success) return;
+  const { nodes, ...metadata } = snapshot.data;
+  const texts: string[] = [];
+  for (const { text, description, password } of nodes) {
+    if (password) { texts.push('[redacted]'); continue; }
+    if (text) texts.push(text);
+    if (description && description !== text) texts.push(description);
+  }
+  return { ...metadata, texts };
 }
 
 function isBinary(tool: ToolName) {

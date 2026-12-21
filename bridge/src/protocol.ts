@@ -90,7 +90,8 @@ const operationTools = new Set<SingleTool>(['phone_unlock', 'phone_lock', 'phone
   'phone_gesture', 'phone_input', 'phone_back', 'phone_key', 'phone_set_clipboard', 'phone_file_transfer']);
 const batchTools = (Object.keys(singleInputs) as SingleTool[]).filter(name =>
   !['phone_lock', 'phone_unlock', 'phone_file_list', 'phone_file_transfer'].includes(name));
-const batchInput = z.object({
+// MCP 可以扩展步骤的展示选项。两种入口共用同一套批次预检和副作用限制。
+export const batchInputFor = (inputs: Record<SingleTool, z.ZodObject>) => z.object({
   mode: z.enum(['sequence', 'parallel']).default('sequence'),
   packageName: packageName.optional(),
   steps: z.array(z.object({ tool: z.enum(batchTools), args: z.record(z.string(), z.unknown()).optional(),
@@ -102,7 +103,7 @@ const batchInput = z.object({
   let stale = false;
   for (const [i, step] of batch.steps.entries()) {
     const { tool } = step;
-    const schema = singleInputs[tool];
+    const schema = inputs[tool];
     const reject = (message: string) => ctx.addIssue({ code: 'custom', path: ['steps', i], message });
     if (batch.mode === 'parallel' && (operationTools.has(tool) || seen.has(tool) || step.delayMs !== undefined)) {
       reject('Parallel steps must be distinct reads without delayMs');
@@ -123,6 +124,7 @@ const batchInput = z.object({
     }
   }
 });
+const batchInput = batchInputFor(singleInputs);
 export type BatchArgs = z.infer<typeof batchInput>;
 export const toolInputs = { ...singleInputs, phone_batch: batchInput } as const;
 export type ToolName = keyof typeof toolInputs;
@@ -144,7 +146,7 @@ export const toolDescriptions: Record<ToolName, string> = {
   phone_unlock: 'Unlock with local credentials only. Requires opt-in. Never retry automatically.',
   phone_lock: 'Request lock with separate grant. Check phone_status.screen for completion. Never replay uncertain actions.',
   phone_location: 'Get current location (possibly approximate).',
-  phone_ui: 'Read UI. Filter by text, description or viewId substring with query. waitMs requires query. compact=false for all fields. IDs expire on reread, change or reconnect.',
+  phone_ui: 'Read UI. textOnly returns labels without nodes. query matches text, description or viewId substrings. waitMs requires query. compact=false for all fields. IDs expire on reread, change or reconnect.',
   phone_screenshot: 'Screenshot. Divide x,y by scaleX,scaleY for physical pixels. Over maxBytes use onOversize=thumbnail (thumbnailMaxDimension defaults to 1024).',
   phone_open_app: 'Launch an authorized app.',
   phone_tap: 'Tap by nodeId, physical x+y or unique exact target (text, description or viewId). target needs phone_ui grant, no prior read. waitMs only with target. durationMs (50–2000, default 50) sets coordinate hold time. Nodes long-click at ≥500 ms.',
