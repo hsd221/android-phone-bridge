@@ -189,12 +189,12 @@ These calls and phone-to-Bridge image transfers support `onOversize` (`error` by
 
 ### 3. Compact Results & Control Targeting
 
-Omitting `compact` preserves full responses. Setting `compact: true` trims payload size:
+The five tools below default to `compact: true` on MCP (HTTP and stdio), both standalone and in batches. When upgrading clients that rely on grants, versions, unlock diagnostics or full node fields, pass `{"compact":false}` explicitly, in the step's `args` for batches. Direct `/api/call` requests retain their original defaults (full standalone results and compact batch steps).
 
 | Tool | Compact Response |
 | :--- | :--- |
-| `phone_status` | Connection state, pause flags, and `screen` (`connected: false` only when offline). Omit `compact` for grants and `bridge` metadata. |
-| `phone_apps` | Keeps `label`, `packageName`, and `enabled: false` (when disabled), omitting versions. |
+| `phone_status` | Connection state, pause flags, and `screen` (`connected: false` only when offline). Use `compact: false` for grants and `bridge` metadata. |
+| `phone_apps` | Keeps `label`, `packageName`, and `enabled: false` (when disabled), omitting versions. Pages default to 50 apps. Pass `nextOffset` as `offset` until it is absent. |
 | `phone_notifications` | Keeps source package, timestamp, title, and snippet. |
 | `phone_media` | Omits bucket/collection fields; keeps `uri`, name, MIME, size, and added time. |
 | `phone_ui` | Shorter snapshot IDs; omits package names matching root, empty labels, duplicate descriptions, and default booleans (`enabled` omitted = true, others omitted = false). `nodeId` works directly in tap/input. |

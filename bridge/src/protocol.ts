@@ -131,29 +131,29 @@ export function isBatchInput(args: z.infer<(typeof toolInputs)[ToolName]>): args
   return 'steps' in args && Array.isArray(args.steps);
 }
 export const toolDescriptions: Record<ToolName, string> = {
-  phone_status: 'Check connection, pause and screen. Omit compact for grants, batch support and Bridge tools.',
+  phone_status: 'Connection, pause and screen. compact=false for grants, versions, unlock and tools.',
   phone_device_info: 'Read model, Android, battery, display, locale and time zone.',
-  phone_apps: 'Search launchable apps by label/package substring. compact skips versions. Use nextOffset as offset.',
-  phone_notifications: 'Read authorized notifications. compact keeps app, time and text.',
+  phone_apps: 'Find launchable apps by label/package substring. Page with nextOffset. compact=false adds versions.',
+  phone_notifications: 'Authorized notifications with app, time and text. compact=false adds metadata.',
   phone_clipboard: 'Read clipboard text while unlocked. CLIPBOARD_UNAVAILABLE may mean empty or access denied.',
   phone_set_clipboard: 'Replace clipboard text.',
-  phone_media: 'List recent media for phone_media_read. compact omits paths and type.',
+  phone_media: 'Recent media with URI for phone_media_read. compact=false adds paths and type.',
   phone_media_read: 'Read a phone_media URI. Above maxBytes, images allow onOversize=thumbnail (thumbnailMaxDimension defaults to 1024).',
   phone_file_list: 'List a shared folder on side phone or bridge. Omit path for root. Use relative paths and nextOffset for pagination.',
   phone_file_transfer: 'Copy relative file paths including names. No overwrite or retry. For phone_to_bridge images over maxBytes use onOversize=thumbnail (JPEG, thumbnailMaxDimension defaults to 1024).',
   phone_unlock: 'Unlock with local credentials only. Requires opt-in. Never retry automatically.',
   phone_lock: 'Request lock with separate grant. Check phone_status.screen for completion. Never replay uncertain actions.',
   phone_location: 'Get current location (possibly approximate).',
-  phone_ui: 'Read UI. query matches text, description or viewId substrings. waitMs waits for matches. compact omits defaults. IDs expire on reread, change or reconnect.',
+  phone_ui: 'Read UI. Filter by text, description or viewId substring with query. waitMs requires query. compact=false for all fields. IDs expire on reread, change or reconnect.',
   phone_screenshot: 'Screenshot. Divide x,y by scaleX,scaleY for physical pixels. Over maxBytes use onOversize=thumbnail (thumbnailMaxDimension defaults to 1024).',
   phone_open_app: 'Launch an authorized app.',
   phone_tap: 'Tap by nodeId, physical x+y or unique exact target (text, description or viewId). target needs phone_ui grant, no prior read. waitMs only with target. durationMs (50–2000, default 50) sets coordinate hold time. Nodes long-click at ≥500 ms.',
   phone_swipe: 'Swipe in physical screen pixels.',
   phone_gesture: 'Trace [x,y] pixels continuously. holdMs for dragging, secondPath for pinch/zoom. Needs accessibility and its own grant.',
-  phone_input: 'Set text without submitting. Use focus, nodeId or unique exact target as in phone_tap.',
+  phone_input: 'Set text without submitting. Use focus, nodeId or unique exact target (phone_ui grant, optional waitMs).',
   phone_back: 'Go back from the expected foreground app.',
   phone_key: 'Send a key. packageName asserts the foreground app. All windows need operation access. ENTER may submit.',
-  phone_batch: 'Share packageName across steps. Sequence stops on error. delayMs precedes a step. Parallel allows distinct reads only. One binary max. Reads default compact. Never replay.',
+  phone_batch: 'Share packageName. Use target after UI reads/actions invalidate nodeId. Sequence stops on error. delayMs precedes a step. Parallel requires distinct reads without delay. One binary max. Never replay.',
 };
 const errorFields = { code: z.string().max(80), message: z.string().max(1000), outcomeUnknown: z.boolean().optional() };
 const success = z.object({ ok: z.literal(true), data: z.unknown() }).strict();

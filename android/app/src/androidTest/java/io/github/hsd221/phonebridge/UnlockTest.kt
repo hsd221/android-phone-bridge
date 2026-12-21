@@ -202,7 +202,7 @@ class UnlockTest {
     }
 
     private fun assertLastAttempt(mode: String, outcome: String, credentialAttempted: Boolean) {
-        val value = ok("phone_status").getJSONObject("unlock").getJSONObject("lastAttempt")
+        val value = ok("phone_status", JSONObject().put("compact", false)).getJSONObject("unlock").getJSONObject("lastAttempt")
         assertEquals(setOf("stage", "outcome", "systemDismiss", "revealAttempted", "credentialAttempted", "reason"), value.keys().asSequence().toSet())
         assertTrue("Unexpected free-form diagnostic stage", value.getString("stage") in setOf("checking", "waking", "waiting_for_bouncer", "waiting_for_keyguard", "revealing", "preflight", "entering_credential", "verifying"))
         assertEquals(mode, value.getString("systemDismiss"))
@@ -243,7 +243,7 @@ class UnlockTest {
             shell("settings put secure accessibility_enabled 1")
             eventually("Accessibility service did not bind") { PhoneAccessibilityService.instance != null }
             eventually("Phone bridge did not connect") { BridgeService.connected }
-            val version = ok("phone_status")
+            val version = ok("phone_status", JSONObject().put("compact", false))
             assertEquals(BuildConfig.VERSION_NAME, version.getString("appVersion"))
             assertEquals(BuildConfig.VERSION_CODE, version.getInt("appVersionCode"))
             denied("CAPABILITY_DENIED", "phone_unlock")

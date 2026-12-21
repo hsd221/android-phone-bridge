@@ -163,7 +163,7 @@ flowchart LR
 | | `phone_file_transfer` | 用 `direction`、`phonePath` 和 `bridgePath` 双向复制文件，保留同名文件 |
 | **批量编排** | `phone_batch` | 1–8 步顺序执行（首错停止，支持 `delayMs`）或并行只读；不含嵌套、文件工具与锁屏/解锁 |
 
-- **精简模式（`compact: true`）**：`phone_status`、`phone_apps`、`phone_notifications`、`phone_media`、`phone_ui` 均支持压缩返回体。
+- `phone_status`、`phone_apps`、`phone_notifications`、`phone_media` 和 `phone_ui` 的 **MCP 单次和批量调用默认精简**。需要完整字段时传 `{"compact":false}`。应用列表默认每页 50 项，使用 `nextOffset` 翻页。
 - **精确等待**：`phone_tap` 与 `phone_input` 可通过 `target` + `waitMs` 等待目标控件出现后单步命中。
 - **调用提示**：通知栏支持展开查看近期摘要与目标区域，Android 16+ 可按需开启标准 Live Updates 实时胶囊。
 

@@ -7,12 +7,23 @@ import { BRIDGE_VERSION, failure, invalidArguments, isBatchInput, isOperation, i
 
 export type Caller = (tool: ToolName, args: unknown, signal?: AbortSignal) => Promise<ToolResult>;
 
+// 只在 MCP 入口改变单次读取的默认值。直连 API 沿用原协议，批内默认值由手机处理。
+const compact = z.boolean().default(true);
+const mcpInputs = {
+  ...toolInputs,
+  phone_status: toolInputs.phone_status.safeExtend({ compact }),
+  phone_apps: toolInputs.phone_apps.safeExtend({ compact }),
+  phone_notifications: toolInputs.phone_notifications.safeExtend({ compact }),
+  phone_media: toolInputs.phone_media.safeExtend({ compact }),
+  phone_ui: toolInputs.phone_ui.safeExtend({ compact }),
+};
+
 // 目录从运行时校验规则生成一次。使用 MCP 默认的 JSON Schema 方言，省去每项重复的声明。
-const tools = (Object.keys(toolInputs) as ToolName[]).map(name => {
-  const { $schema, ...schema } = z.toJSONSchema(toolInputs[name], { io: 'input' });
+const tools = (Object.keys(mcpInputs) as ToolName[]).map(name => {
+  const { $schema, ...schema } = z.toJSONSchema(mcpInputs[name], { io: 'input' });
   const operation = isOperation(name);
   return { name, description: toolDescriptions[name], inputSchema: schema as Tool['inputSchema'],
-    annotations: { readOnlyHint: !operation, destructiveHint: operation, idempotentHint: !operation, openWorldHint: true } };
+    annotations: { readOnlyHint: !operation, destructiveHint: operation, idempotentHint: !operation } };
 });
 
 export function createMcpServer(call: Caller) {
@@ -22,7 +33,7 @@ export function createMcpServer(call: Caller) {
     if (params.task) throw new McpError(ErrorCode.MethodNotFound, 'Task execution is not supported');
     const tool = params.name;
     if (!isTool(tool)) throw new McpError(ErrorCode.InvalidParams, 'Unknown phone tool');
-    const input = toolInputs[tool].safeParse(params.arguments ?? {});
+    const input = mcpInputs[tool].safeParse(params.arguments ?? {});
     if (!input.success) return content(invalidArguments(input.error));
     // 让常驻 Bridge 区分未指定的图片上限和显式传入的 1 MiB（包括 stdio 转发）。
     const result = await call(tool, tool === 'phone_media_read' ? params.arguments : input.data, extra.signal);

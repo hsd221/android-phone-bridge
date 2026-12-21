@@ -114,7 +114,7 @@ When validating on a physical Android phone:
 6. **Instant Pauses**: Tap **Pause operations** in the notification shade (reads continue, actions fail) and **Pause all** (everything except `phone_status` fails).
 7. **Network Handoff & Anti-Replay**: Drop Wi-Fi or switch to cellular mid-request and verify incomplete actions are not replayed after reconnect.
 8. **Unpairing**: Tap **Unpair** online and offline; verify immediate disconnection and rejection of revoked credentials.
-9. **Optional Shizuku**: Start non-root Shizuku, toggle **Shizuku enhancement**, verify `phone_status` reports availability, and test Shizuku app launch / input paths.
+9. To test **Shizuku enhancement**, start non-root Shizuku, enable the feature, verify availability with `phone_status` and `{"compact":false}`, and test Shizuku app launch and input paths.
 10. **Compatibility Log**: Record device model, ROM version, latency, and battery optimization settings.
 
 ---

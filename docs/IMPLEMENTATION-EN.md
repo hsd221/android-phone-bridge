@@ -75,7 +75,7 @@ If Accessibility never sees credential controls after the swipe, enabled and aut
 
 For credential input, `LocalUnlocker` recognizes only known system keyguard containers. Numeric PINs prefer `key_enter`; only when absent do they evaluate the verified MIUI auto-confirm layout, which requires a protected `pinEntry`, all ten uniquely labeled clickable digits `key0`–`key9`, and an unambiguous empty-input signal (`back_button` or `cancel_button` visible/enabled/clickable with `delete_button` hidden), verifying per digit that empty indicators disappear and `delete_button` becomes active, stopping immediately if input resets.
 
-`LocalUnlockStore` uses a dedicated Keystore AES-GCM key and private storage excluded from Bridge serialization. Unpairing deletes stored credentials, destroys the key, and disables unlock authorization. `phone_status.unlock.lastAttempt` reports fixed enum diagnostics (`stage`, `outcome`, `systemDismiss`, `revealAttempted`, `credentialAttempted`, `reason`) in memory only, cleared when unlock authorization is disabled or unpaired, without exposing credentials, nodes, or screen content.
+`LocalUnlockStore` uses a dedicated Keystore AES-GCM key and private storage excluded from Bridge serialization. Unpairing deletes stored credentials, destroys the key, and disables unlock authorization. The `unlock.lastAttempt` field of `phone_status` with `{"compact":false}` reports fixed enum diagnostics (`stage`, `outcome`, `systemDismiss`, `revealAttempted`, `credentialAttempted`, `reason`) in memory only, cleared when unlock authorization is disabled or unpaired, without exposing credentials, nodes, or screen content.
 
 ---
 

@@ -188,7 +188,7 @@ cd android
 
 开启“Shizuku 增强”后，本地解锁优先使用受限的 shell 服务，输入开始前若不可用则回退无障碍；已开始凭据输入后断开则立即停止，不跨通道重输。唤醒与界面展示仍需系统无障碍服务。
 
-数字 PIN 优先使用 `key_enter` 确认；若不存在该控件，则校验已知 MIUI 自动确认布局（核对完整数字键与空输入状态，无法确认时提示手动解锁）。最近一次尝试的状态可通过 `phone_status.unlock.lastAttempt` 查看（仅返回固定枚举，不暴露凭据或屏幕文本；重启、关闭解锁授权或解绑后清空）。
+数字 PIN 优先使用 `key_enter` 确认；若不存在该控件，则校验已知 MIUI 自动确认布局（核对完整数字键与空输入状态，无法确认时提示手动解锁）。用 `phone_status` 传入 `{"compact":false}`，即可在 `unlock.lastAttempt` 查看上次尝试的状态（仅返回固定枚举，不暴露凭据或屏幕文本；重启、关闭解锁授权或解绑后清空）。
 
 ### 4. 控制权保护
 - **两级即时暂停**：在“访问”页或常驻通知栏随时点击“暂停操作”或“暂停全部”，立即拦截对应请求。
@@ -241,9 +241,9 @@ cd android
 
 拉取新源码后执行 `npm ci && npm run build`，并重启常驻的 `serve` 进程（仅重启 `stdio` 子进程不会更新旧的 `serve`；systemd 部署可执行 `sudo systemctl restart phone-bridge`）。重启会中断在途请求，状态不明的操作应先观察手机界面再决定后续动作。
 
-通过 `phone_status.bridge` 或 `node dist/cli.js status` 可查看运行中的服务端版本、协议号与 `supportedTools`（手机离线时服务端信息仍可用）；手机连线后可进一步结合 `appVersion` 与 `tools` 核对实际权限。新增工具（如 `phone_key`、`phone_lock`、`phone_gesture`、`phone_media_read`）在升级后默认关闭，需在手机“访问”页按需开启。
+调用 `phone_status` 并传入 `{"compact":false}` 查看 `bridge`，或运行 `node dist/cli.js status` 查看运行中的服务端版本、协议号与 `supportedTools`（手机离线时服务端信息仍可用）；手机连线后可进一步结合 `appVersion` 与 `tools` 核对实际权限。新增工具（如 `phone_key`、`phone_lock`、`phone_gesture`、`phone_media_read`）在升级后默认关闭，需在手机“访问”页按需开启。
 
-使用 `phone_gesture`、`phone_batch`、精简查询或 `target` 定位时，需同步升级手机 APK、常驻 Bridge 与本地 `stdio` 适配器；调用空参数 `phone_status` 可确认 `bridge.supportedTools` 含 `phone_batch` 且手机返回 `batch.maxSteps`。`TOOL_NOT_SUPPORTED_BY_BRIDGE` 通常表示常驻服务尚未更新重启；`BRIDGE_AUTH_FAILED` 与 `BRIDGE_ACCESS_DENIED` 则对应令牌或 Host/Origin 校验失败。
+使用 `phone_gesture`、`phone_batch`、精简查询或 `target` 定位时，需同步升级手机 APK、常驻 Bridge 与本地 `stdio` 适配器。通过完整状态可确认 `bridge.supportedTools` 含 `phone_batch` 且手机返回 `batch.maxSteps`。`TOOL_NOT_SUPPORTED_BY_BRIDGE` 通常表示常驻服务尚未更新重启；`BRIDGE_AUTH_FAILED` 与 `BRIDGE_ACCESS_DENIED` 则对应令牌或 Host/Origin 校验失败。
 
 ---
 

@@ -72,7 +72,7 @@ Shizuku 与无障碍路径共用 `KeyguardUi` 的系统窗口归属、默认显�
 
 上滑后，如果无障碍服务始终看不到验证控件，已启用并授权的 Shizuku 可通过自己的窗口列表独立核验系统键盘。若无障碍已看到控件却未能通过安全检查，解锁会停止。整个过程不会再次上滑，只有通过完整预检才会输入凭据。
 
-凭据输入仅识别已知系统锁屏容器：数字 PIN 优先查找 `key_enter`，缺失时才尝试已知 MIUI 自动确认布局（要求受保护的 `pinEntry`、十个完整匹配的数字键 `key0`–`key9`，以及通过 `back_button` / `cancel_button` 与 `delete_button` 确认空态并在逐键输入中核对状态变化；无法确认或中途清空则立即停止）。`LocalUnlockStore` 使用独立 Keystore AES-GCM 密钥加密存储，解除配对时清空凭据并关闭解锁授权。`phone_status.unlock.lastAttempt` 仅在内存中保留 `stage`、`outcome`、`systemDismiss`、`revealAttempted`、`credentialAttempted` 与预设 `reason` 枚举，关闭解锁授权或解绑时清零，不包含节点内容或凭据信息。
+凭据输入仅识别已知系统锁屏容器：数字 PIN 优先查找 `key_enter`，缺失时才尝试已知 MIUI 自动确认布局（要求受保护的 `pinEntry`、十个完整匹配的数字键 `key0`–`key9`，以及通过 `back_button` / `cancel_button` 与 `delete_button` 确认空态并在逐键输入中核对状态变化；无法确认或中途清空则立即停止）。`LocalUnlockStore` 使用独立 Keystore AES-GCM 密钥加密存储，解除配对时清空凭据并关闭解锁授权。完整状态（`phone_status` 传 `{"compact":false}`）的 `unlock.lastAttempt` 仅在内存中保留 `stage`、`outcome`、`systemDismiss`、`revealAttempted`、`credentialAttempted` 与预设 `reason` 枚举，关闭解锁授权或解绑时清零，不包含节点内容或凭据信息。
 
 ---
 

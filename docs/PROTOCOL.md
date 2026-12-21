@@ -188,12 +188,12 @@ Authorization: Bearer <phone-token>
 
 ### 3. 精简返回与控件定位
 
-不传 `compact` 时保持完整响应；传入 `compact: true` 可缩减返回体积：
+下列五个工具在 MCP（HTTP 和 stdio）单独调用和批量步骤中默认使用 `compact: true`。升级时，读取授权、版本、解锁诊断或完整节点等字段的客户端请显式传入 `{"compact":false}`，批量调用时放在对应步骤的 `args` 中。直连 `/api/call` 保持原有默认值，单独调用返回完整结果，批内默认精简。
 
 | 工具 | 精简内容 |
 | :--- | :--- |
-| `phone_status` | 仅返回连接状态、暂停标志与 `screen`（离线时仅 `connected: false`）。查授权与 Bridge 工具清单需用完整模式。 |
-| `phone_apps` | 保留 `label`、`packageName`（停用时附 `enabled: false`），省略版本信息。 |
+| `phone_status` | 仅返回连接状态、暂停标志与 `screen`（离线时仅 `connected: false`）。查授权与 Bridge 工具清单需用 `compact: false`。 |
+| `phone_apps` | 保留 `label`、`packageName`（停用时附 `enabled: false`），省略版本信息。默认每页 50 项，把 `nextOffset` 作为下一页的 `offset`，直到不再返回该字段。 |
 | `phone_notifications` | 保留包名、时间、标题与正文摘要。 |
 | `phone_media` | 省略目录与集合字段，保留 `uri`、名称、MIME、大小与添加时间。 |
 | `phone_ui` | 缩短快照编号，省略与根相同的包名、空标签、重复描述与默认布尔值（缺省 `enabled` 为 true，其余缺省为 false），`nodeId` 可直接传给点击与输入。 |

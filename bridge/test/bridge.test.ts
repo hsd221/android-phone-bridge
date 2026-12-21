@@ -155,6 +155,47 @@ test('real MCP client lists and calls phone tools, including image content', asy
   } finally { await client.close(); await f.close(); }
 });
 
+test('HTTP and stdio default to compact reads while direct calls keep full results', async () => {
+  const f = await fixture(3000);
+  const http = new Client({ name: 'compact-http', version: '1' });
+  const stdio = new Client({ name: 'compact-stdio', version: '1' });
+  const reads = ['phone_status', 'phone_apps', 'phone_notifications', 'phone_media', 'phone_ui'];
+  try {
+    const configPath = join(f.config.stateFile, '..', 'config.json');
+    await writeFile(configPath, JSON.stringify({ ...f.config, port: Number(new URL(f.base).port), publicUrl: f.base }));
+    await http.connect(new StreamableHTTPClientTransport(new URL(f.base + '/mcp'), { requestInit: { headers: f.auth } }));
+    await stdio.connect(new StdioClientTransport({ command: process.execPath,
+      args: ['--import', 'tsx', 'bridge/src/cli.ts', 'mcp', '--config', configPath] }));
+    const call = async (client: Client, name: string, args = {}) => {
+      const reply = await client.callTool({ name, arguments: args });
+      assert.equal(reply.isError, false);
+      return JSON.parse((reply.content as { text: string }[])[0]!.text).data;
+    };
+    for (const client of [http, stdio]) {
+      assert.deepEqual(await call(client, 'phone_status'), { connected: false });
+      assert.deepEqual(await call(client, 'phone_status', { compact: false }), (await f.call('phone_status')).data);
+      const { tools } = await client.listTools();
+      const defaults = tools.filter(t => (t.inputSchema.properties?.compact as { default?: boolean })?.default === true);
+      assert.deepEqual(defaults.map(t => t.name).sort(), [...reads].sort());
+    }
+    const ws = await f.connect((await f.pair()).token);
+    ws.on('message', raw => {
+      const { id, args } = JSON.parse(raw.toString());
+      const data = { compact: args.compact ?? null };
+      ws.send(JSON.stringify({ type: 'result', id, deviceId: f.deviceId, result: { ok: true, data } }));
+    });
+    for (const name of reads) {
+      const direct = (await f.call(name)).data;
+      assert.equal(direct.compact, null, name);
+      for (const client of [http, stdio]) {
+        assert.deepEqual(await call(client, name), { compact: true }, name);
+        assert.deepEqual(await call(client, name, { compact: true }), { compact: true }, name);
+        assert.deepEqual(await call(client, name, { compact: false }), { ...direct, compact: false }, name);
+      }
+    }
+  } finally { await http.close(); await stdio.close(); await f.close(); }
+});
+
 test('HTTP and stdio apply the configured image budget only to omitted image limits, including batches', async () => {
   const budget = 483921;
   const f = await fixture(3000, undefined, budget);

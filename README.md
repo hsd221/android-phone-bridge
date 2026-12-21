@@ -162,7 +162,7 @@ Exposes **23 MCP tools** covering device perception, UI interaction, file transf
 | | `phone_file_transfer` | Copy in either direction with `direction`, `phonePath`, and `bridgePath`. Existing files are kept. |
 | **Batching** | `phone_batch` | 1–8 steps in `sequence` (stop-on-error, optional `delayMs`) or `parallel` reads. Excludes nesting, file tools, and lock/unlock |
 
-- **Compact responses (`compact: true`)**: Supported on `phone_status`, `phone_apps`, `phone_notifications`, `phone_media`, and `phone_ui`.
+- **Compact MCP results by default** for `phone_status`, `phone_apps`, `phone_notifications`, `phone_media`, and `phone_ui`, including batch steps. Pass `{"compact":false}` for full fields. Apps default to 50 per page. Use `nextOffset` to continue.
 - **Target waiting**: `phone_tap` and `phone_input` accept `target` + `waitMs` to wait for a unique control to appear before acting.
 - **Call status notifications**: Expandable notification shows target app/region and last 3 calls; optional Android 16+ Live Updates status chip.
 

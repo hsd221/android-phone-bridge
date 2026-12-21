@@ -93,7 +93,7 @@ try {
     assert(['PHONE_OFFLINE', 'CONNECTION_REPLACED', 'TIMEOUT'].includes(value.error.code), JSON.stringify(value));
     return false;
   }, 'automatic MCP response after reboot', 90);
-  const status = await readAfterReconnect('phone_status');
+  const status = await readAfterReconnect('phone_status', { compact: false });
   assert.equal(status.connected, true);
   assert.equal(status.permissions.accessibility, true);
   assert.equal(status.permissions.locationForegroundService, true);

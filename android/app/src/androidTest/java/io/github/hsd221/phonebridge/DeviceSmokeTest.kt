@@ -134,6 +134,7 @@ class DeviceSmokeTest {
         fail("$description: $last; linkStatus=${BridgeService.linkStatus}")
     }
     private fun app() = JSONObject().put("packageName", demo)
+    private fun fullStatus() = ok("phone_status", JSONObject().put("compact", false))
     private fun containsUiText(view: View, value: String): Boolean =
         (view is TextView && view.text.contains(value)) ||
             (view is ViewGroup && (0 until view.childCount).any { containsUiText(view.getChildAt(it), value) })
@@ -268,7 +269,10 @@ class DeviceSmokeTest {
             prefs.setApp("com.android.launcher3", AppAccess(read = true, operate = true))
             prefs.setApp("com.android.systemui", AppAccess(read = true, operate = true))
             delay(200)
-            val initialStatus = ok("phone_status")
+            val compact = ok("phone_status")
+            assertTrue(compact.has("screen"))
+            assertFalse(compact.has("apps") || compact.has("permissions") || compact.has("bridge"))
+            val initialStatus = fullStatus()
             assertEquals("allowlist", initialStatus.getString("appMode"))
             assertTrue(initialStatus.toString(), initialStatus.getJSONObject("permissions").getBoolean("accessibility"))
             assertEquals("accessibility", ok("phone_open_app", app()).getString("path"))
@@ -317,10 +321,10 @@ class DeviceSmokeTest {
             denied("APP_DENIED", "phone_screenshot")
             val settings = "com.android.settings"
             assertTrue(settings in PhoneAccessibilityService.instance!!.deniedApps.snapshot())
-            assertFalse(ok("phone_status").getJSONObject("apps").has(settings))
+            assertFalse(fullStatus().getJSONObject("apps").has(settings))
             prefs.setPermissions(mapOf(settings to AppAccess(read = true)), mode = AppMode.BLOCKLIST)
             delay(200)
-            val restricted = ok("phone_status")
+            val restricted = fullStatus()
             assertEquals("blocklist", restricted.getString("appMode"))
             assertEquals(1, restricted.getJSONObject("apps").length())
             assertFalse(restricted.getJSONObject("apps").getJSONObject(settings).getBoolean("operate"))
@@ -328,7 +332,7 @@ class DeviceSmokeTest {
             denied("APP_DENIED", "phone_back", JSONObject().put("packageName", settings))
             prefs.setPermissions(mode = AppMode.YOLO)
             delay(200)
-            val unrestricted = ok("phone_status")
+            val unrestricted = fullStatus()
             assertEquals("yolo", unrestricted.getString("appMode"))
             assertEquals(0, unrestricted.getJSONObject("apps").length())
             assertEquals(settings, ok("phone_ui").getString("packageName"))
@@ -378,7 +382,7 @@ class DeviceSmokeTest {
             if (arguments.getString("shizuku") == "true") {
                 authorizeShizuku()
                 prefs.shizukuEnabled = true; delay(200)
-                val enhanced = ok("phone_status").getJSONObject("shizuku")
+                val enhanced = fullStatus().getJSONObject("shizuku")
                 assertTrue(enhanced.getBoolean("available")); assertEquals(2000, enhanced.getInt("uid"))
                 assertEquals("shizuku", ok("phone_open_app", app()).getString("path"))
                 awaitUi()
