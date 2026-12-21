@@ -7,20 +7,19 @@ import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
 import android.os.Bundle
-import android.util.Base64
 import android.view.Display
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import kotlin.math.roundToInt
 
 class PhoneAccessibilityService : AccessibilityService() {
     companion object { @Volatile var instance: PhoneAccessibilityService? = null; private set }
@@ -290,46 +289,43 @@ class PhoneAccessibilityService : AccessibilityService() {
         if (!accepted) throw ToolFailure("ACTION_REJECTED", text(R.string.err_key_rejected, key))
         return JSONObject().put("accepted", true).put("key", key).put("path", "accessibility")
     }
-    suspend fun screenshot(maxDimension: Int, ensure: () -> Unit, onApp: (String) -> Unit = {}): JSONObject {
+    suspend fun screenshot(args: JSONObject, ensure: () -> Unit, onApp: (String) -> Unit = {}): JSONObject {
         ensure()
         val root = authorizedRoot("phone_screenshot")
         onApp(root.packageName.toString())
         val epoch = windowEpoch
-        return suspendCancellableCoroutine { continuation ->
-            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
-                override fun onFailure(errorCode: Int) {
-                    if (continuation.isActive) continuation.resumeWithException(ToolFailure("SCREENSHOT_UNAVAILABLE", text(R.string.err_screenshot_rejected, errorCode)))
-                }
-                override fun onSuccess(screenshot: ScreenshotResult) {
-                    val buffer = screenshot.hardwareBuffer
-                    var bitmap: Bitmap? = null
-                    try {
-                        if (!continuation.isActive) return
-                        ensure(); authorizedRoot("phone_screenshot")
-                        if (epoch != windowEpoch) throw ToolFailure("UI_CHANGED", text(R.string.err_screenshot_window_changed))
-                        val hardware = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace) ?: throw ToolFailure("SCREENSHOT_UNAVAILABLE", text(R.string.err_screenshot_unavailable))
-                        bitmap = hardware.copy(Bitmap.Config.ARGB_8888, false)
-                        hardware.recycle()
-                        val source = bitmap ?: throw ToolFailure("SCREENSHOT_UNAVAILABLE", text(R.string.err_screenshot_conversion_failed))
-                        val displayWidth = source.width
-                        val displayHeight = source.height
-                        val ratio = (maxDimension.toFloat() / maxOf(source.width, source.height)).coerceAtMost(1f)
-                        if (ratio < 1f) {
-                            bitmap = Bitmap.createScaledBitmap(source, (source.width * ratio).roundToInt().coerceAtLeast(1), (source.height * ratio).roundToInt().coerceAtLeast(1), true)
-                            source.recycle()
-                        }
-                        val output = ByteArrayOutputStream()
-                        bitmap!!.compress(Bitmap.CompressFormat.PNG, 100, output)
-                        if (output.size() > 6 * 1024 * 1024) throw ToolFailure("SCREENSHOT_TOO_LARGE", text(R.string.err_screenshot_too_large))
-                        ensure()
-                        continuation.resume(JSONObject().put("mimeType", "image/png").put("width", bitmap!!.width).put("height", bitmap!!.height)
-                            .put("displayWidth", displayWidth).put("displayHeight", displayHeight)
-                            .put("scaleX", bitmap!!.width.toDouble() / displayWidth).put("scaleY", bitmap!!.height.toDouble() / displayHeight)
-                            .put("capturedAt", System.currentTimeMillis()).put("base64", Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)))
-                    } catch (error: Exception) { if (continuation.isActive) continuation.resumeWithException(error) }
-                    finally { bitmap?.recycle(); buffer.close() }
-                }
-            })
+        fun checkWindow() {
+            ensure()
+            authorizedRoot("phone_screenshot")
+            if (epoch != windowEpoch) throw ToolFailure("UI_CHANGED", text(R.string.err_screenshot_window_changed))
         }
+        var captured: Bitmap? = null
+        try {
+            suspendCancellableCoroutine<Unit> { continuation ->
+                takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                    override fun onFailure(errorCode: Int) {
+                        if (continuation.isActive) continuation.resumeWithException(ToolFailure("SCREENSHOT_UNAVAILABLE", text(R.string.err_screenshot_rejected, errorCode)))
+                    }
+                    override fun onSuccess(screenshot: ScreenshotResult) {
+                        val buffer = screenshot.hardwareBuffer
+                        try {
+                            if (!continuation.isActive) return
+                            checkWindow()
+                            val hardware = Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
+                                ?: throw ToolFailure("SCREENSHOT_UNAVAILABLE", text(R.string.err_screenshot_unavailable))
+                            try { captured = hardware.copy(Bitmap.Config.ARGB_8888, false) }
+                            finally { hardware.recycle() }
+                            continuation.resume(Unit)
+                        } catch (error: Exception) { if (continuation.isActive) continuation.resumeWithException(error) }
+                        finally { buffer.close() }
+                    }
+                })
+            }
+            val source = captured ?: throw ToolFailure("SCREENSHOT_UNAVAILABLE", text(R.string.err_screenshot_conversion_failed))
+            // 压缩期间保留主线程处理暂停、撤权和窗口事件的能力。
+            val result = withContext(Dispatchers.Default) { encodeScreenshot(source, args, ensure) }
+            checkWindow()
+            return result
+        } finally { captured?.recycle() }
     }
 }

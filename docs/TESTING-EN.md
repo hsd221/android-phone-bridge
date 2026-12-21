@@ -91,6 +91,7 @@ npm run test:android:boot -- emulator-5554
 | Boot recovery & local unlock | Dedicated API 35 emulator; reboot background restore & synthetic lock-screen credentials | `test:android:boot`, `test:android:unlock` |
 | Non-root Shizuku | Dedicated API 35 emulator, shell UID 2000; local unlock, fixed input channel, disconnect & fallback boundaries | `test:android:unlock:shizuku` |
 | Clipboard & bounded media | Dedicated API 35 emulator; UID 2000 background clipboard, media permissions, size limits & MCP binary blocks | `test:android:data` |
+| Bidirectional file transfers | Dedicated API 35 emulator, system folder picker, byte-for-byte copies, conflicts, thumbnail decoding and pauses | `test:android:data` |
 | Release APK audit | Version/incrementing versionCode, cert continuity, non-debuggable flags, no test fixtures/configs, remote SHA-256 digest | Pre-release audit & post-upload verification |
 
 Run logs for specific commits are available in [GitHub Actions](https://github.com/hsd221/android-phone-bridge/actions). Passing Lint indicates zero error-level blockers (existing warnings are still tracked per report).

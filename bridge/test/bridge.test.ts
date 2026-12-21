@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { get } from 'node:http';
 import WebSocket from 'ws';
@@ -14,9 +14,13 @@ import { createBridge } from '../src/server.js';
 import type { Config } from '../src/config.js';
 import { IdentityStore } from '../src/identity.js';
 
-async function fixture(timeout = 1000) {
+async function fixture(timeout = 1000, files?: { maxFileBytes?: number }, defaultImageBytes?: number) {
   const dir = await mkdtemp(join(tmpdir(), 'phone-bridge-test-'));
+  const transferDir = join(dir, 'transfers');
+  if (files) await mkdir(transferDir);
   const config: Config = { host: '127.0.0.1', port: 0, publicUrl: 'http://127.0.0.1:8787',
+    ...(files && { transferDir, ...files }),
+    ...(defaultImageBytes !== undefined && { defaultImageBytes }),
     harnessToken: 'harness-test-identity-at-least-32-chars', stateFile: join(dir, 'state.json'), requestTimeoutMs: timeout, allowInsecureLan: false };
   const bridge = createBridge(config);
   const address = await bridge.listen();
@@ -41,7 +45,8 @@ async function fixture(timeout = 1000) {
     return ws;
   };
   const call = (tool: string, args: unknown = {}) => fetch(`${base}/api/call`, { method: 'POST', headers: auth, body: JSON.stringify({ tool, args }) }).then(r => r.json()) as Promise<any>;
-  return { bridge, base, auth, pair, connect, call, config, deviceId, async close() { await bridge.close(); await rm(dir, { recursive: true, force: true }); } };
+  return { bridge, base, auth, pair, connect, call, config, deviceId, transferDir,
+    async close() { await bridge.close(); await rm(dir, { recursive: true, force: true }); } };
 }
 
 test('one-time pairing survives restart, separates identities, and revokes an active phone', async () => {
@@ -92,12 +97,18 @@ test('real MCP client lists and calls phone tools, including image content', asy
       if (req.type !== 'request') return;
       assert.equal(req.deviceId, f.deviceId);
       assert(req.expiresAt > req.issuedAt);
-      const result = req.tool === 'phone_screenshot' ? { ok: true, data: { base64: 'iVBORw0KGgo=', mimeType: 'image/png' } } : { ok: true, data: { permissions: { location: false } } };
+      if (req.tool === 'phone_screenshot') assert.deepEqual(req.args, { maxDimension: 1080 });
+      if (req.tool === 'phone_media_read') assert.equal(req.args.maxBytes, 1048576);
+      const data = req.tool === 'phone_screenshot' || req.tool === 'phone_media_read'
+        ? { uri: req.args.uri, base64: 'iVBORw0KGgo=', mimeType: 'image/png' } : { permissions: { location: false } };
+      const result = { ok: true, data };
       ws.send(JSON.stringify({ type: 'result', id: req.id, deviceId: f.deviceId, result }));
     });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${f.base}/mcp`), { requestInit: { headers: f.auth } }));
     const tools = await client.listTools();
-    assert.equal(tools.tools.length, 21);
+    assert.equal(tools.tools.length, 23);
+    assert.equal(tools.tools.find(tool => tool.name === 'phone_file_list')?.annotations?.readOnlyHint, true);
+    assert.equal(tools.tools.find(tool => tool.name === 'phone_file_transfer')?.annotations?.readOnlyHint, false);
     assert.equal(tools.tools.find(tool => tool.name === 'phone_batch')?.annotations?.readOnlyHint, false);
     assert.equal(tools.tools.find(tool => tool.name === 'phone_gesture')?.annotations?.readOnlyHint, false);
     for (const name of ['phone_device_info', 'phone_apps', 'phone_notifications', 'phone_clipboard', 'phone_set_clipboard', 'phone_media']) {
@@ -118,10 +129,296 @@ test('real MCP client lists and calls phone tools, including image content', asy
     const image = await client.callTool({ name: 'phone_screenshot', arguments: {} });
     assert.equal((image.content as any[])[0].type, 'image');
     assert(!JSON.parse((image.content as any[])[1].text).data.base64, 'metadata must not duplicate image bytes');
+    const media = await client.callTool({ name: 'phone_media_read', arguments: { uri: 'content://media/external/images/media/5' } });
+    assert.equal(media.isError, false);
     const invalid = await client.callTool({ name: 'phone_tap', arguments: { packageName: 'com.example.app', x: 12 } });
     assert.equal(invalid.isError, true);
   } finally { await client.close(); await f.close(); }
 });
+
+test('HTTP and stdio apply the configured image budget only to omitted image limits, including batches', async () => {
+  const budget = 483921;
+  const f = await fixture(3000, undefined, budget);
+  const http = new Client({ name: 'images-http', version: '1' });
+  const stdio = new Client({ name: 'images-stdio', version: '1' });
+  try {
+    const ws = await f.connect((await f.pair()).token);
+    const configPath = join(f.config.stateFile, '..', 'config.json');
+    await writeFile(configPath, JSON.stringify({ ...f.config, port: Number(new URL(f.base).port), publicUrl: f.base }));
+    await http.connect(new StreamableHTTPClientTransport(new URL(f.base + '/mcp'), { requestInit: { headers: f.auth } }));
+    await stdio.connect(new StdioClientTransport({ command: process.execPath,
+      args: ['--import', 'tsx', 'bridge/src/cli.ts', 'mcp', '--config', configPath] }));
+    const image = 'content://media/external/images/media/5';
+    const video = 'content://media/external/video/media/8';
+    const base64 = Buffer.from('synthetic preview').toString('base64');
+    const received: unknown[] = [];
+    ws.on('message', raw => {
+      const req = JSON.parse(raw.toString());
+      const batch = req.tool === 'phone_batch';
+      const step = batch ? req.args.steps[0] : req;
+      received.push(step.args);
+      const uri = step.args?.uri;
+      const data = step.args?.onOversize === 'thumbnail' ? { base64, mimeType: 'image/jpeg', thumbnail: true }
+        : { uri, base64, mimeType: uri === video ? 'video/mp4' : 'image/png' };
+      const result = { ok: true, data: batch ? { results: [{ ok: true, data }] } : data };
+      ws.send(JSON.stringify({ type: 'result', id: req.id, deviceId: f.deviceId, result }));
+    });
+    for (const client of [http, stdio]) {
+      const call = async (name: string, args: Record<string, unknown>, expected: unknown) => {
+        const reply = await client.callTool({ name, arguments: args });
+        assert.equal(reply.isError, false);
+        assert.deepEqual(received.shift(), expected);
+        return reply.content as any[];
+      };
+      const media = 'phone_media_read', screenshot = 'phone_screenshot';
+      await call(media, { uri: image }, { uri: image, maxBytes: budget });
+      await call(media, { uri: image, maxBytes: 1048576 }, { uri: image, maxBytes: 1048576 });
+      await call(media, { uri: video }, { uri: video, maxBytes: 1048576 });
+      await call(screenshot, {}, { maxDimension: 1080, maxBytes: budget });
+      const preview = { onOversize: 'thumbnail', thumbnailMaxDimension: 256 };
+      const content = await call(screenshot, preview, { ...preview, maxDimension: 1080, maxBytes: budget });
+      assert.deepEqual(content[0], { type: 'image', mimeType: 'image/jpeg', data: base64 });
+      assert.deepEqual(JSON.parse(content[1].text).data, { mimeType: 'image/jpeg', thumbnail: true });
+      await call(screenshot, { ...preview, maxBytes: 1048576 }, { ...preview, maxDimension: 1080, maxBytes: 1048576 });
+      await call('phone_batch', { steps: [{ tool: media, args: { uri: image } }] }, { uri: image, maxBytes: budget });
+      const explicit = { uri: image, maxBytes: 1048576 };
+      await call('phone_batch', { steps: [{ tool: media, args: explicit }] }, explicit);
+      await call('phone_batch', { steps: [{ tool: screenshot }] }, { maxBytes: budget });
+      await call('phone_batch', { steps: [{ tool: screenshot, args: preview }] }, { ...preview, maxBytes: budget });
+      await call('phone_batch', { steps: [{ tool: media, args: { uri: video } }] }, { uri: video });
+    }
+  } finally { await http.close(); await stdio.close(); await f.close(); }
+});
+
+const fromPhone = { direction: 'phone_to_bridge', phonePath: '手机/源文件.bin', bridgePath: 'copy.bin' };
+
+test('file tools require safe relative paths and explicit sharing and cannot be batched', async () => {
+  const f = await fixture();
+  try {
+    const ws = await f.connect((await f.pair()).token);
+    let dispatched = 0;
+    ws.on('message', () => dispatched++);
+    const list = 'phone_file_list', transfer = 'phone_file_transfer';
+    for (const path of ['', '..', 'a/../b', 'a/./b', '/root', 'a//b', 'a/', 'a\\b', 'D:/x', 'a:b', 'a\0b', 'CON.txt', '.phone-bridge-temp']) {
+      assert.equal((await f.call(list, { side: 'bridge', path })).error.code, 'INVALID_ARGUMENT');
+      for (const key of ['phonePath', 'bridgePath']) {
+        assert.equal((await f.call(transfer, { ...fromPhone, [key]: path })).error.code, 'INVALID_ARGUMENT');
+      }
+    }
+    for (const invalid of [{ direction: 'both' }, { maxBytes: 0 }, { overwrite: true }, { thumbnailMaxDimension: 256 },
+      { direction: 'bridge_to_phone', onOversize: 'thumbnail' }]) {
+      assert.equal((await f.call(transfer, { ...fromPhone, ...invalid })).error.code, 'INVALID_ARGUMENT');
+    }
+    for (const step of [{ tool: list, args: { side: 'phone' } }, { tool: transfer, args: fromPhone }]) {
+      assert.equal((await f.call('phone_batch', { steps: [step] })).error.code, 'INVALID_ARGUMENT');
+    }
+    assert.equal((await f.call(transfer, fromPhone)).error.code, 'FILE_TRANSFER_DISABLED');
+    assert.equal((await f.call(list, { side: 'bridge' })).error.code, 'FILE_TRANSFER_DISABLED');
+    assert.equal(dispatched, 0);
+  } finally { await f.close(); }
+});
+
+test('both directory listings require phone authorization and Bridge listings cannot follow links', async () => {
+  const f = await fixture(3000, {});
+  try {
+    const ws = await f.connect((await f.pair()).token);
+    const phone = { entries: [{ name: 'mobile.bin', type: 'file', sizeBytes: 9 }] };
+    let allowed = false;
+    ws.on('message', raw => {
+      const { id, args } = JSON.parse(raw.toString());
+      const result = allowed ? { ok: true, data: args.side === 'phone' ? phone : {} }
+        : { ok: false, error: { code: 'CAPABILITY_DENIED', message: 'Synthetic refusal' } };
+      ws.send(JSON.stringify({ type: 'result', id, deviceId: f.deviceId, result }));
+    });
+    const dir = join(f.transferDir, 'folder');
+    await mkdir(dir);
+    await writeFile(join(dir, 'one.bin'), 'one');
+    await writeFile(join(dir, 'two.bin'), 'two');
+    await symlink(join(f.transferDir, '..'), join(f.transferDir, 'escape'), 'junction');
+    const list = (args: object) => f.call('phone_file_list', { side: 'bridge', ...args });
+    for (const side of ['phone', 'bridge']) assert.equal((await list({ side })).error.code, 'CAPABILITY_DENIED');
+    allowed = true;
+    assert.deepEqual((await list({ side: 'phone' })).data, phone);
+    const root = (await list({})).data;
+    assert.equal(root.entries.length, 1);
+    assert.equal(root.entries[0].name, 'folder');
+    assert.equal(root.entries[0].type, 'directory');
+    const page = (await list({ path: 'folder', limit: 1 })).data;
+    assert.equal(page.entries.length, 1);
+    assert.equal(page.entries[0].sizeBytes, 3);
+    assert.equal(page.nextOffset, 1);
+    const next = (await list({ path: 'folder', limit: 1, offset: page.nextOffset })).data;
+    assert.deepEqual([page.entries[0].name, next.entries[0].name].sort(), ['one.bin', 'two.bin']);
+    const refused = await list({ path: 'escape' });
+    assert.equal(refused.ok, false);
+    assert(!JSON.stringify(refused).includes(f.transferDir));
+  } finally { await f.close(); }
+});
+
+// Simulate the paired phone over the real WebSocket, including acknowledgements and the final receipt.
+async function startTransfer(f: Awaited<ReturnType<typeof fixture>>, ws: WebSocket,
+  args: typeof fromPhone & { maxBytes?: number; onOversize?: 'thumbnail'; thumbnailMaxDimension?: number }) {
+  const receive = () => once(ws, 'message', { signal: AbortSignal.timeout(3000) });
+  const request = receive();
+  const result = f.call('phone_file_transfer', args);
+  const message = JSON.parse((await request)[0].toString());
+  assert.equal(message.tool, 'phone_file_transfer');
+  const maxBytes = Math.min(args.maxBytes ?? Infinity, f.config.maxFileBytes ?? 64 * 1024 * 1024);
+  assert.deepEqual(message.args, { ...args, maxBytes });
+  let index = 0;
+  const send = (bytes: Buffer, sequence = index++) => {
+    const header = Buffer.alloc(40);
+    header.write(message.id, 'ascii');
+    header.writeUInt32BE(sequence, 36);
+    ws.send(Buffer.concat([header, bytes]));
+    return header;
+  };
+  const exchange = async (bytes: Buffer) => {
+    const response = receive();
+    const header = send(bytes);
+    const [frame, binary] = await response;
+    assert(binary);
+    assert.deepEqual(frame.subarray(0, 40), header);
+    assert(frame.length <= 40 + 256 * 1024);
+    if (args.direction === 'phone_to_bridge') assert.equal(frame.length, 40);
+    return frame.subarray(40) as Buffer;
+  };
+  const expectCancel = async (bytes: Buffer, sequence?: number) => {
+    const response = receive();
+    send(bytes, sequence);
+    const [frame, binary] = await response;
+    assert.equal(binary, false, 'Rejected chunks must not produce data or an acknowledgement');
+    assert.deepEqual(JSON.parse(frame.toString()), { type: 'cancel', id: message.id });
+  };
+  const finish = (bytes: Buffer, thumbnail = false) => {
+    const data = { sizeBytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), thumbnail,
+      ...(thumbnail && { width: 128, height: 96 }) };
+    ws.send(JSON.stringify({ type: 'result', deviceId: f.deviceId, id: message.id, result: { ok: true, data } }));
+    return data;
+  };
+  return { result, exchange, expectCancel, finish };
+}
+
+test('binary transfers round-trip multiple chunks and empty files, publishing only after a valid receipt', async () => {
+  const f = await fixture(5000, {});
+  try {
+    const ws = await f.connect((await f.pair()).token);
+    for (const source of [Buffer.alloc(256 * 1024 + 47, Buffer.from([0, 255, 1, 149])), Buffer.alloc(0)]) {
+      const args = { ...fromPhone, bridgePath: source.length + '.bin' };
+      const path = join(f.transferDir, args.bridgePath);
+      const upload = await startTransfer(f, ws, args);
+      for (let offset = 0; offset < source.length; offset += 256 * 1024) {
+        await upload.exchange(source.subarray(offset, offset + 256 * 1024));
+      }
+      await upload.exchange(Buffer.alloc(0));
+      await assert.rejects(readFile(path), { code: 'ENOENT' });
+      const receipt = upload.finish(source);
+      const uploaded = await upload.result;
+      assert.equal(uploaded.ok, true);
+      assert.equal(uploaded.data.sha256, receipt.sha256);
+      assert.deepEqual(await readFile(path), source);
+      const download = await startTransfer(f, ws, { ...args, direction: 'bridge_to_phone' });
+      const chunks: Buffer[] = [];
+      while (true) {
+        const bytes = await download.exchange(Buffer.alloc(0));
+        if (!bytes.length) break;
+        chunks.push(bytes);
+      }
+      const received = Buffer.concat(chunks);
+      assert.deepEqual(received, source);
+      download.finish(received);
+      const downloaded = await download.result;
+      assert.equal(downloaded.ok, true);
+      assert.equal(downloaded.data.sizeBytes, source.length);
+    }
+  } finally { await f.close(); }
+});
+
+test('a thumbnail requires opt-in and the per-call and Bridge byte limits both apply', async () => {
+  const f = await fixture(3000, { maxFileBytes: 32 });
+  try {
+    const ws = await f.connect((await f.pair()).token);
+    const bytes = Buffer.from('synthetic');
+    const args = { ...fromPhone, bridgePath: 'preview.jpg', phonePath: 'photo.png' };
+    for (const thumbnailMaxDimension of [undefined, 127, 128]) {
+      const upload = await startTransfer(f, ws, thumbnailMaxDimension !== undefined
+        ? { ...args, maxBytes: bytes.length, onOversize: 'thumbnail', thumbnailMaxDimension }
+        : { ...args, maxBytes: 1024 });
+      await upload.exchange(bytes);
+      await upload.exchange(Buffer.alloc(0));
+      upload.finish(bytes, true);
+      const result = await upload.result;
+      if (thumbnailMaxDimension !== 128) {
+        assert.equal(result.error.code, 'BRIDGE_PROTOCOL_ERROR');
+        assert.deepEqual(await readdir(f.transferDir), []);
+      } else {
+        assert.equal(result.data.mimeType, 'image/jpeg');
+        assert.equal(result.data.thumbnail, true);
+        assert.deepEqual(await readFile(join(f.transferDir, args.bridgePath)), bytes);
+      }
+    }
+    const download = await startTransfer(f, ws, { ...args, maxBytes: bytes.length - 1, direction: 'bridge_to_phone' });
+    await download.expectCancel(Buffer.alloc(0));
+    assert.equal((await download.result).error.code, 'FILE_TOO_LARGE');
+  } finally { await f.close(); }
+});
+
+test('a corrupt receipt or a competing destination never publishes or overwrites a file', async () => {
+  const f = await fixture(3000, {});
+  try {
+    const ws = await f.connect((await f.pair()).token);
+    const bytes = Buffer.from('synthetic');
+    const invalid = await startTransfer(f, ws, fromPhone);
+    await invalid.exchange(bytes);
+    await invalid.exchange(Buffer.alloc(0));
+    invalid.finish(Buffer.alloc(bytes.length));
+    assert.equal((await invalid.result).error.code, 'BRIDGE_PROTOCOL_ERROR');
+    assert.deepEqual(await readdir(f.transferDir), []);
+    const conflict = await startTransfer(f, ws, fromPhone);
+    await conflict.exchange(bytes);
+    await conflict.exchange(Buffer.alloc(0));
+    const path = join(f.transferDir, fromPhone.bridgePath);
+    await writeFile(path, 'keep', { flag: 'wx' });
+    conflict.finish(bytes);
+    assert.equal((await conflict.result).error.code, 'FILE_EXISTS');
+    const existing = await startTransfer(f, ws, fromPhone);
+    await existing.expectCancel(bytes);
+    assert.equal((await existing.result).error.code, 'FILE_EXISTS');
+    assert.equal(await readFile(path, 'utf8'), 'keep');
+    assert.deepEqual(await readdir(f.transferDir), [fromPhone.bridgePath]);
+  } finally { await f.close(); }
+});
+
+test('a duplicate chunk number cancels the upload and discards the accepted prefix', async () => {
+  const f = await fixture(3000, {});
+  try {
+    const ws = await f.connect((await f.pair()).token);
+    const upload = await startTransfer(f, ws, fromPhone);
+    const bytes = Buffer.from('first chunk');
+    await upload.exchange(bytes);
+    await upload.expectCancel(bytes, 0);
+    assert.equal((await upload.result).error.code, 'BRIDGE_PROTOCOL_ERROR');
+    assert.deepEqual(await readdir(f.transferDir), []);
+  } finally { await f.close(); }
+});
+
+for (const code of ['FILE_TOO_LARGE', 'BRIDGE_PROTOCOL_ERROR', 'TIMEOUT', 'PHONE_OFFLINE']) {
+  test('an interrupted file upload removes staged chunks on ' + code, async () => {
+    const f = await fixture(code === 'TIMEOUT' ? 500 : 3000, code === 'FILE_TOO_LARGE' ? { maxFileBytes: 16 } : {});
+    try {
+      const ws = await f.connect((await f.pair()).token);
+      const upload = await startTransfer(f, ws, fromPhone);
+      await upload.exchange(Buffer.alloc(16));
+      if (code === 'FILE_TOO_LARGE') await upload.expectCancel(Buffer.from([1]));
+      if (code === 'BRIDGE_PROTOCOL_ERROR') await upload.expectCancel(Buffer.alloc(256 * 1024 + 1));
+      if (code === 'PHONE_OFFLINE') ws.terminate();
+      const result = await upload.result;
+      assert.equal(result.error.code, code);
+      if (code !== 'FILE_TOO_LARGE') assert.equal(result.error.outcomeUnknown, true);
+      assert.deepEqual(await readdir(f.transferDir), []);
+    } finally { await f.close(); }
+  });
+}
 
 test('disconnect fails in-flight actions and reconnect never replays them', async () => {
   const f = await fixture();
@@ -397,7 +694,7 @@ test('stdio CLI forwards MCP calls to the running authenticated bridge', async (
     await writeFile(configPath, JSON.stringify({ ...f.config, port: Number(new URL(f.base).port), publicUrl: f.base }));
     await client.connect(new StdioClientTransport({ command: process.execPath,
       args: ['--import', 'tsx', 'bridge/src/cli.ts', 'mcp', '--config', configPath] }));
-    assert.equal((await client.listTools()).tools.length, 21);
+    assert.equal((await client.listTools()).tools.length, 23);
     const result = await client.callTool({ name: 'phone_status', arguments: {} });
     assert.equal(result.isError, false);
     const offline = JSON.parse((result.content as any[])[0].text);

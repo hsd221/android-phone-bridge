@@ -126,14 +126,15 @@ flowchart LR
 
 ## MCP Tools
 
-Exposes **21 MCP tools** covering device perception, UI interaction, local lock/unlock, and multi-step batching:
+Exposes **23 MCP tools** covering device perception, UI interaction, file transfers, local lock/unlock, and multi-step batching:
 
 - **Status & Sensing (10)**: `phone_status` · `phone_device_info` · `phone_apps` · `phone_ui` · `phone_screenshot` · `phone_notifications` · `phone_clipboard` · `phone_media` · `phone_media_read` · `phone_location`
 - **Actions & Control (10)**: `phone_open_app` · `phone_tap` · `phone_swipe` · `phone_gesture` · `phone_input` · `phone_back` · `phone_key` · `phone_set_clipboard` · `phone_lock` · `phone_unlock`
+- **Files (2)** include `phone_file_list` and `phone_file_transfer`
 - **Batching (1)**: `phone_batch` (1–8 sequential steps or parallel distinct reads per request)
 
 <details>
-<summary>Expand all 21 tools and key capabilities</summary>
+<summary>Expand all 23 tools and key capabilities</summary>
 
 | Category | Tool | Capabilities |
 | :--- | :--- | :--- |
@@ -141,11 +142,11 @@ Exposes **21 MCP tools** covering device perception, UI interaction, local lock/
 | | `phone_device_info` | Model, Android version, security patch, battery, display dimensions/density, locale, and time zone |
 | | `phone_apps` | Search launchable apps by label or package substring with pagination and compact output |
 | | `phone_ui` | Read visible accessibility node hierarchy with `query`, `actionableOnly`, and `waitMs` |
-| | `phone_screenshot` | Capture screen PNG with `scaleX` / `scaleY` ratios for physical coordinate mapping |
+| | `phone_screenshot` | Capture a PNG or optional JPEG thumbnail with `scaleX` / `scaleY` ratios for physical coordinate mapping |
 | | `phone_notifications` | Read active notification titles and snippets from authorized apps |
 | | `phone_clipboard` | Read clipboard text while unlocked (background reads supported via authorized non-root Shizuku) |
 | | `phone_media` | List shared image/video metadata |
-| | `phone_media_read` | Bounded binary/image read from a `phone_media` URI (1 MiB default, 4 MiB max) |
+| | `phone_media_read` | Read a `phone_media` URI with a custom byte budget and optional thumbnails for oversized images |
 | | `phone_location` | Read current coordinates and accuracy (requires "Allow all the time" background location) |
 | **Actions & Control** | `phone_open_app` | Launch an authorized app by package name |
 | | `phone_tap` | Tap or long-press (50–2000 ms) by `nodeId`, unique exact `target`, or physical `x,y` |
@@ -157,13 +158,21 @@ Exposes **21 MCP tools** covering device perception, UI interaction, local lock/
 | | `phone_set_clipboard` | Replace device clipboard text |
 | | `phone_lock` | Separately authorized screen lock via Accessibility |
 | | `phone_unlock` | Separately authorized zero-argument (`{}`) wake and unlock using credentials stored only on the phone |
-| **Batching** | `phone_batch` | 1–8 steps in `sequence` (stop-on-error, optional `delayMs`) or `parallel` reads; no nesting or lock/unlock |
+| **Files** | `phone_file_list` | Page through a shared folder on either `side` |
+| | `phone_file_transfer` | Copy in either direction with `direction`, `phonePath`, and `bridgePath`. Existing files are kept. |
+| **Batching** | `phone_batch` | 1–8 steps in `sequence` (stop-on-error, optional `delayMs`) or `parallel` reads. Excludes nesting, file tools, and lock/unlock |
 
 - **Compact responses (`compact: true`)**: Supported on `phone_status`, `phone_apps`, `phone_notifications`, `phone_media`, and `phone_ui`.
 - **Target waiting**: `phone_tap` and `phone_input` accept `target` + `waitMs` to wait for a unique control to appear before acting.
 - **Call status notifications**: Expandable notification shows target app/region and last 3 calls; optional Android 16+ Live Updates status chip.
 
 </details>
+
+### Files and images
+
+In **Access → File transfers**, choose a dedicated folder and enable the file tools you need. Set `transferDir` to a separate directory in your Bridge config and restart the service. Each path is relative to its own shared folder. The destination directory must already exist. See [configuration](docs/DEPLOYMENT-EN.md#file-transfers-and-image-size) and [examples](docs/PROTOCOL-EN.md#file-and-image-transfers).
+
+Set `maxBytes` per call. Add `"onOversize": "thumbnail"` to have the phone send a JPEG preview if an image exceeds your budget. Smaller images retain their original bytes.
 
 ---
 
@@ -243,7 +252,7 @@ Read `harnessToken` from `bridge.config.json`. With Docker Compose, print it via
 | Document (English) | Chinese Default | Scope |
 | :--- | :--- | :--- |
 | [Deployment & Usage (DEPLOYMENT-EN.md)](docs/DEPLOYMENT-EN.md) | [DEPLOYMENT.md](docs/DEPLOYMENT.md) | Docker, binaries, source builds, QR pairing, Caddy/systemd, credential revocation |
-| [Protocol Specification (PROTOCOL-EN.md)](docs/PROTOCOL-EN.md) | [PROTOCOL.md](docs/PROTOCOL.md) | WebSocket handshake, 21 tool contracts, coordinate scaling, batching, error codes |
+| [Protocol Specification (PROTOCOL-EN.md)](docs/PROTOCOL-EN.md) | [PROTOCOL.md](docs/PROTOCOL.md) | WebSocket handshake, 23 tool contracts, coordinate scaling, batching, error codes |
 | [Implementation & Architecture (IMPLEMENTATION-EN.md)](docs/IMPLEMENTATION-EN.md) | [IMPLEMENTATION.md](docs/IMPLEMENTATION.md) | Module boundaries, outbound relay, credential isolation, multi-window checks, Shizuku & local unlock |
 | [Android UI & Components (ANDROID-UI-EN.md)](docs/ANDROID-UI-EN.md) | [ANDROID-UI.md](docs/ANDROID-UI.md) | Tab layout, Allowlist/Blocklist/YOLO modes, call notifications, localization & app updates |
 | [Testing & Verification (TESTING-EN.md)](docs/TESTING-EN.md) | [TESTING.md](docs/TESTING.md) | Automated checks, AOSP emulator E2E suites, CI matrix & 10-step real-device checklist |

@@ -15,6 +15,19 @@ internal fun JSONObject.requireOnly(keys: Set<String>) {
 }
 
 private val packagePattern = Regex("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+")
+private val invalidFileCharacters = Regex("""[<>:"/\\|?*\x00-\x1f\x7f]""")
+private val reservedFileName = Regex("""^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(\.|$)""", RegexOption.IGNORE_CASE)
+internal fun validFileName(name: String): Boolean =
+    name.length in 1..255 && name.last() !in ". " && !name.startsWith(".phone-bridge-") &&
+        !invalidFileCharacters.containsMatchIn(name) && !reservedFileName.containsMatchIn(name) &&
+        name.toByteArray(Charsets.UTF_8).toString(Charsets.UTF_8) == name
+
+private fun requirePath(value: Any?, key: String) {
+    if (value !is String || value.length !in 1..1024 || value.count { it == '/' } >= 32 ||
+        !value.split('/').all(::validFileName)) invalidArgument(key)
+}
+
+private val imageOptions = setOf("maxBytes", "onOversize", "thumbnailMaxDimension")
 // 系统窗口还可能由单段包名 android 持有，远程工具的入参仍要求完整包名。
 internal fun isAppPackage(name: String) = name == "android" || (name.length <= 255 && packagePattern.matches(name))
 
@@ -28,6 +41,16 @@ internal fun requirePackage(value: Any?) {
 internal fun validateToolArguments(tool: String, args: JSONObject) {
     fun range(key: String, min: Int, max: Int, required: Boolean = false) {
         if (required || args.has(key)) boundedInt(key, args.opt(key), min..max)
+    }
+    fun imageLimits(thumbnailAllowed: Boolean) {
+        if (tool == "phone_file_transfer") {
+            val limit = args.opt("maxBytes")
+            if (limit !is Number || limit.toDouble() % 1.0 != 0.0 || limit.toLong() !in 1L..9007199254740991L) invalidArgument("maxBytes")
+        } else range("maxBytes", 1, MAX_INLINE_BYTES)
+        val mode = args.opt("onOversize") ?: "error"
+        if (mode != "error" && (mode != "thumbnail" || !thumbnailAllowed)) invalidArgument("onOversize")
+        if (args.has("thumbnailMaxDimension") && mode != "thumbnail") invalidArgument("thumbnailMaxDimension")
+        range("thumbnailMaxDimension", 1, 2048)
     }
     fun filter(key: String) {
         if (args.has(key)) {
@@ -51,15 +74,25 @@ internal fun validateToolArguments(tool: String, args: JSONObject) {
             if (args.has("kind") && args.optString("kind") !in setOf("images", "videos", "all")) invalidArgument("kind")
             range("limit", 1, 100)
         }
-        "phone_media_read" -> setOf("uri", "maxBytes").also {
-            if (args.opt("uri") !is String || parseMediaUri(args.getString("uri")) == null) invalidArgument("uri")
-            range("maxBytes", 1, 4194304)
+        "phone_media_read" -> (imageOptions + "uri").also {
+            val ref = (args.opt("uri") as? String)?.let(::parseMediaUri) ?: invalidArgument("uri")
+            imageLimits(ref.kind == "images")
+        }
+        "phone_file_list" -> setOf("side", "path", "limit", "offset").also {
+            if (args.opt("side") !in setOf("phone", "bridge")) invalidArgument("side")
+            if (args.has("path")) requirePath(args.opt("path"), "path")
+            range("limit", 1, 100); range("offset", 0, 100000)
+        }
+        "phone_file_transfer" -> (setOf("direction", "phonePath", "bridgePath") + imageOptions).also {
+            if (args.opt("direction") !in setOf("phone_to_bridge", "bridge_to_phone")) invalidArgument("direction")
+            for (key in listOf("phonePath", "bridgePath")) requirePath(args.opt(key), key)
+            imageLimits(args.getString("direction") == "phone_to_bridge")
         }
         "phone_location" -> setOf("timeoutMs").also { range("timeoutMs", 1000, 20000) }
         "phone_ui" -> setOf("maxNodes", "query", "compact", "actionableOnly", "waitMs").also {
             filter("query"); range("maxNodes", 1, 500)
         }
-        "phone_screenshot" -> setOf("maxDimension").also { range("maxDimension", 256, 1440) }
+        "phone_screenshot" -> (imageOptions + "maxDimension").also { range("maxDimension", 256, 1440); imageLimits(true) }
         "phone_open_app", "phone_back" -> setOf("packageName")
         "phone_key" -> setOf("key", "packageName").also {
             if (args.opt("key") !is String || args.getString("key") !in setOf("HOME", "BACK", "ENTER", "TAB")) invalidArgument("key")

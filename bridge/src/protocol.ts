@@ -2,6 +2,24 @@ import { z } from 'zod';
 
 export const PROTOCOL_VERSION = 1;
 export const BRIDGE_VERSION = '0.4.0';
+export const WS_PAYLOAD_BYTES = 12 * 1024 * 1024;
+// 给 Base64、JSON 转义和元数据保留空间。大文件走分块传输。
+export const inlineBytes = z.number().int().min(1).max(WS_PAYLOAD_BYTES * 2 / 3);
+const imageOptions = {
+  onOversize: z.enum(['error', 'thumbnail']).optional(),
+  thumbnailMaxDimension: z.number().int().min(1).max(2048).optional(),
+};
+const validImageOptions = (v: { thumbnailMaxDimension?: number | undefined; onOversize?: string | undefined }) =>
+  v.thumbnailMaxDimension === undefined || v.onOversize === 'thumbnail';
+export function validFileName(value: string): boolean {
+  return value.length > 0 && value.length <= 255 && !/[<>:"/\\|?*\x00-\x1f\x7f]|[. ]$/u.test(value)
+    && !/^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(value)
+    && !value.startsWith('.phone-bridge-') && Buffer.from(value).toString() === value;
+}
+const filePath = z.string().min(1).max(1024).refine(path => {
+  const parts = path.split('/');
+  return parts.length <= 32 && parts.every(validFileName);
+}, 'Use a relative path within the shared folder');
 export const packageName = z.string().regex(/^[a-zA-Z][\w]*(\.[\w]+)+$/).max(255);
 const point = z.number().int().min(0).max(16384);
 const path = z.array(z.array(point).length(2)).min(2).max(16)
@@ -31,14 +49,23 @@ const singleInputs = {
   phone_clipboard: z.object({}).strict(),
   phone_set_clipboard: z.object({ text: inputText }).strict(),
   phone_media: z.object({ kind: z.enum(['images', 'videos', 'all']).default('all'), limit: z.number().int().min(1).max(100).default(50), compact }).strict(),
-  phone_media_read: z.object({ uri: mediaUri, maxBytes: z.number().int().min(1).max(4194304).default(1048576) }).strict(),
+  phone_media_read: z.object({ uri: mediaUri, maxBytes: inlineBytes.default(1048576), ...imageOptions }).strict()
+    .refine(v => validImageOptions(v) && (v.onOversize !== 'thumbnail' || v.uri.includes('/images/')), 'Thumbnail options require an image and onOversize=thumbnail'),
+  phone_file_list: z.object({ side: z.enum(['phone', 'bridge']), path: filePath.optional(),
+    limit: z.number().int().min(1).max(100).default(50), offset: z.number().int().min(0).max(100000).default(0) }).strict(),
+  phone_file_transfer: z.object({ direction: z.enum(['phone_to_bridge', 'bridge_to_phone']),
+    phonePath: filePath, bridgePath: filePath, maxBytes: z.number().int().positive().optional(), ...imageOptions }).strict()
+    .refine(v => validImageOptions(v) && (v.onOversize !== 'thumbnail' || v.direction === 'phone_to_bridge'),
+      'Thumbnail options require phone_to_bridge and onOversize=thumbnail'),
   phone_unlock: z.object({}).strict(),
   phone_lock: z.object({}).strict(),
   phone_location: z.object({ timeoutMs: z.number().int().min(1000).max(20000).default(15000) }).strict(),
   phone_ui: z.object({ maxNodes: z.number().int().min(1).max(500).default(300), compact, query, waitMs,
     actionableOnly: z.boolean().optional() }).strict()
     .refine(v => v.waitMs === undefined || v.query !== undefined, 'waitMs requires query'),
-  phone_screenshot: z.object({ maxDimension: z.number().int().min(256).max(1440).default(1080) }).strict(),
+  phone_screenshot: z.object({ maxDimension: z.number().int().min(256).max(1440).default(1080),
+    maxBytes: inlineBytes.optional(), ...imageOptions }).strict()
+    .refine(validImageOptions, 'thumbnailMaxDimension requires onOversize=thumbnail'),
   phone_open_app: z.object({ packageName }).strict(),
   phone_tap: z.object({ packageName, ...nodeTarget, x: point.optional(), y: point.optional(),
     // Keep omitted durations off the wire so older APKs can still accept taps.
@@ -60,8 +87,9 @@ const singleInputs = {
 } as const;
 type SingleTool = keyof typeof singleInputs;
 const operationTools = new Set<SingleTool>(['phone_unlock', 'phone_lock', 'phone_open_app', 'phone_tap', 'phone_swipe',
-  'phone_gesture', 'phone_input', 'phone_back', 'phone_key', 'phone_set_clipboard']);
-const batchTools = (Object.keys(singleInputs) as SingleTool[]).filter(name => name !== 'phone_lock' && name !== 'phone_unlock');
+  'phone_gesture', 'phone_input', 'phone_back', 'phone_key', 'phone_set_clipboard', 'phone_file_transfer']);
+const batchTools = (Object.keys(singleInputs) as SingleTool[]).filter(name =>
+  !['phone_lock', 'phone_unlock', 'phone_file_list', 'phone_file_transfer'].includes(name));
 const batchInput = z.object({
   mode: z.enum(['sequence', 'parallel']).default('sequence'),
   packageName: packageName.optional(),
@@ -110,12 +138,14 @@ export const toolDescriptions: Record<ToolName, string> = {
   phone_clipboard: 'Read clipboard text while unlocked. CLIPBOARD_UNAVAILABLE may mean empty or access denied.',
   phone_set_clipboard: 'Replace clipboard text.',
   phone_media: 'List recent media for phone_media_read. compact omits paths and type.',
-  phone_media_read: 'Read a phone_media URI as an image or binary resource. Separate grant required. Oversize files fail.',
+  phone_media_read: 'Read a phone_media URI. Override maxBytes per call. Oversized images can use onOversize=thumbnail and optional thumbnailMaxDimension.',
+  phone_file_list: 'List a shared folder on side phone or bridge. Omit path for root. Use relative paths and nextOffset for pagination.',
+  phone_file_transfer: 'Copy between shared folders. Give both relative file paths including filenames. No overwrite or automatic retries. For phone_to_bridge images, onOversize=thumbnail sends a JPEG within maxBytes.',
   phone_unlock: 'Unlock with local credentials only. Requires opt-in. Never retry automatically.',
   phone_lock: 'Request lock with separate grant. Check phone_status.screen for completion. Never replay uncertain actions.',
   phone_location: 'Get current location (possibly approximate).',
   phone_ui: 'Read UI. query matches text, description or viewId substrings. waitMs waits for matches. compact omits defaults. IDs expire on reread, change or reconnect.',
-  phone_screenshot: 'Capture authorized screen. Divide image x,y by scaleX,scaleY for physical pixels.',
+  phone_screenshot: 'Capture authorized screen. Optional maxBytes and onOversize=thumbnail. Divide image x,y by scaleX,scaleY for physical pixels.',
   phone_open_app: 'Launch an authorized app.',
   phone_tap: 'Tap by nodeId, physical x+y or unique exact target (text, description or viewId). target needs phone_ui and supports waitMs. Hold nodes for ≥500 ms to long-press.',
   phone_swipe: 'Swipe in physical screen pixels.',

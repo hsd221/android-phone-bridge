@@ -143,7 +143,7 @@ After upgrade:
 
 ### 2. Tool Reference & Coordinate System
 
-The protocol currently exposes 21 tools (authoritative Zod schemas live in `bridge/src/protocol.ts`):
+The protocol currently exposes 23 tools (authoritative Zod schemas live in `bridge/src/protocol.ts`):
 
 - `phone_status`: Reports connection status, Android version, pause flags, per-tool grants (`tools`, with legacy `capabilities` preserved), app permissions, and Shizuku availability. `appVersion` and `appVersionCode` identify the mobile APK; `screen` reports screen-on, keyguard, device-locked, and initial-unlock state; `unlock` exposes standalone authorization, whether local credentials exist, retry-block state, and fixed `lastAttempt` fields (omitting credentials, nodes, and screen text).
 - `phone_device_info`: Returns model, Android version, security patch, battery level/charging state, display metrics, locale, and time zone.
@@ -152,12 +152,14 @@ The protocol currently exposes 21 tools (authoritative Zod schemas live in `brid
 - `phone_clipboard`: Takes `{}` and requires an unlocked device and tool grant. When non-root Shizuku is enabled and authorized, tries the constrained shell UID 2000 service first, otherwise native Android APIs. Returns `available: true`, `hasText`, `text` (first item's existing text, up to 10,000 UTF-16 units), `label` (up to 200 units), `truncated`, `path` (`android` or `shizuku`), and `capturedAt`. Non-text items yield `hasText: false, text: null` without dereferencing URIs/Intents. When both paths return null, reports `CLIPBOARD_UNAVAILABLE` (Android does not distinguish empty from background access denial).
 - `phone_set_clipboard`: Replaces clipboard text (requires tool and operation grant; Android may show a standard privacy toast).
 - `phone_media`: Lists shared media metadata by `kind` (`images`, `videos`, or `all`, sorted newest first up to `limit`); requires matching Android media permissions and returns metadata only.
-- `phone_media_read`: Takes `{uri, maxBytes?}`. Accepts only canonical `phone_media` URIs: `content://media/external/images/media/<id>` or `content://media/external/video/media/<id>` (`id` is a positive signed 64-bit integer with no leading zeros, query, fragment, or custom provider). Requires its own tool grant and matching Android media permission. `maxBytes` is `1`–`4194304` (default `1048576`); oversize items fail without returning truncated data. MIME must match `image/*` or `video/*`. Returns `{uri, mimeType, name, sizeBytes, base64, capturedAt}`; MCP maps PNG/JPEG/WebP/GIF to MCP `image` blocks and other media to embedded binary resources, omitting Base64 from text metadata. Treated as a read request (`pausedOperations` does not block it; `pausedAll`, revocation, or cancellation aborts it).
+- `phone_media_read`: Takes `{uri, maxBytes?, onOversize?, thumbnailMaxDimension?}`. Accepts only canonical `phone_media` URIs: `content://media/external/images/media/<id>` or `content://media/external/video/media/<id>` (`id` is a positive signed 64-bit integer with no leading zeros, query, fragment, or custom provider). Requires its own tool grant and matching Android media permission. `maxBytes` is `1`–`8388608` (default `1048576`). By default oversized items fail without returning truncated data. MIME must match `image/*` or `video/*`. Returns `{uri, mimeType, name, sizeBytes, base64, capturedAt}`; MCP maps PNG/JPEG/WebP/GIF to MCP `image` blocks and other media to embedded binary resources, omitting Base64 from text metadata. Treated as a read request (`pausedOperations` does not block it; `pausedAll`, revocation, or cancellation aborts it).
+- `phone_file_list` lists the phone or Bridge shared folder. Pass `side` (`phone` or `bridge`), optional directory `path`, `limit` (1–100, default 50) and `offset` (0–100000, default 0). Omit `path` for root. Read `entries` with `name`, `type` (`file` or `directory`), and nullable `sizeBytes`. Pass `nextOffset` for the next page until it is null.
+- `phone_file_transfer` copies one file with `direction` (`phone_to_bridge` or `bridge_to_phone`), `phonePath`, and `bridgePath`. Optional `maxBytes` lowers the configured `maxFileBytes` cap (default 64 MiB). Returns both paths, direction, actual `sizeBytes`, lowercase hex `sha256` and `thumbnail`.
 - `phone_unlock`: Takes `{}`. Wakes and attempts local unlock. Requires both the `phone_unlock` tool toggle and standalone local unlock authorization, and obeys both pause tiers. **Enable all tools** leaves this authorization disabled, and PIN/password/pattern are omitted from protocol fields. Returns `unlocked: true`, `path` (`already_unlocked`, `system`, `local_credential`, or `shizuku`), and `screen` state. Falls back to Accessibility only if Shizuku is unavailable before credential entry starts; does not replay or retry automatically on failure.
 - `phone_lock`: Takes `{}` only and invokes Accessibility `GLOBAL_ACTION_LOCK_SCREEN` (default off; does not inherit legacy operation-group grants; obeys both pause tiers; requires operation authorization for foreground and all visible windows when unlocked). Returns `ACTION_UNAVAILABLE`, `ACTION_REJECTED`, or `ACCESSIBILITY_UNAVAILABLE` on failure, or `accepted: true, alreadyLocked, path` (`"accessibility"` or `"none"` when already locked without waking). Callers check `phone_status.screen` for actual lock state; do not replay on unknown outcome.
 - `phone_location`: Reads device location (`latitude`, `longitude`, accuracy, timestamp).
 - `phone_ui`: Traverses visible windows' accessibility hierarchy. Keeps visible descendants inside `!isVisibleToUser` parents, exposes `clickable` and `longClickable`, omits hidden leaves, respects node/visit caps, and validates app access on windows and controls.
-- `phone_screenshot`: Captures screen PNG (`base64` + physical/scaled dimension metadata).
+- `phone_screenshot`: Captures a PNG or optional JPEG preview. Returns `base64`, image and display dimensions, `scaleX` and `scaleY` for the returned image.
 - `phone_open_app`: Launches an authorized app by package name.
 - `phone_tap`: Accepts `nodeId`, exact `target`, or physical `x,y` (mutually exclusive), with optional `durationMs` (`50`–`2000`, default `50`). Coordinate mode dispatches a timed gesture (ADB uses an in-place swipe); node mode invokes `ACTION_LONG_CLICK` when `durationMs >= 500` and `ACTION_CLICK` otherwise.
 - `phone_swipe`: Linear swipe between physical screen coordinates.
@@ -166,6 +168,24 @@ The protocol currently exposes 21 tools (authoritative Zod schemas live in `brid
 - `phone_back`: Triggers system Back on the expected foreground app.
 - `phone_key`: Sends `HOME`, `BACK`, `ENTER`, or `TAB` with optional `packageName` foreground assertion. Checks operation authorization across all visible windows (always blocking lock screen and Phone Bridge UI) and requires Accessibility for window verification. Uses Shizuku when available, or Accessibility fallback (`GLOBAL_ACTION_HOME`/`BACK`, IME Enter, or forward focus traversal).
 - `phone_batch`: Combines 1–8 steps into one Bridge-to-phone request (details below).
+
+#### File and image transfers
+
+Both file tools require an online phone and independent grants, even when listing the Bridge folder. Neither is available in a batch. Pausing actions stops transfers. Pausing all access also blocks listings. Configure [shared folders](DEPLOYMENT-EN.md#file-transfers-and-image-size) first. `phone_status.permissions.transferFolder` indicates that a folder has been selected.
+
+Use relative paths with `/` under each shared folder. Include the filename at both ends. Parent directories must exist. Absolute paths, `.`, `..`, empty segments, backslashes, reserved Windows filenames and Bridge symlinks are rejected. The destination must be new. No folders are created automatically.
+
+| Action | Tool | Arguments |
+| --- | --- | --- |
+| Browse phone files | `phone_file_list` | `{"side":"phone","path":"Pictures"}` |
+| Copy a PDF to the phone | `phone_file_transfer` | `{"direction":"bridge_to_phone","bridgePath":"report.pdf","phonePath":"Inbox/report.pdf"}` |
+| Copy a photo to the Bridge with a 512 KiB budget | `phone_file_transfer` | `{"direction":"phone_to_bridge","phonePath":"Pictures/camera.jpg","bridgePath":"photo.jpg","maxBytes":524288,"onOversize":"thumbnail","thumbnailMaxDimension":960}` |
+
+For `phone_media_read` images and `phone_screenshot`, `maxBytes` overrides `defaultImageBytes`. Without either option the defaults are 1 MiB and 6 MiB respectively. Inline results allow 1–8388608 bytes to leave room for Base64 and JSON within the 12 MiB WebSocket message budget. Batches still share the 10 MiB serialized result budget. For larger originals use file transfer.
+
+These calls and phone-to-Bridge image transfers support `onOversize` (`error` by default). Choose `thumbnail` to let the phone encode a JPEG only when the original exceeds the budget. `thumbnailMaxDimension` limits the longest edge to 1–2048 pixels (default 1024). The phone preserves aspect ratio and may reduce quality and dimensions further. The result includes `thumbnail: true`, `mimeType: "image/jpeg"`, `width` and `height`. The requested filename stays unchanged. The phone never edits the original or returns a truncated file. Video and Bridge-to-phone transfers do not support thumbnails.
+
+**Wire format.** A file transfer starts with a normal request over the paired WebSocket. The phone initiates each binary exchange with the 36 ASCII bytes of the request UUID and a big-endian uint32 sequence starting at zero. For uploads it appends up to 256 KiB of data and waits for the header as acknowledgement. For downloads it sends only the header and receives the same header plus data. An empty data block marks EOF. The phone sends the normal JSON result with size and digest. The Bridge verifies both before reporting success. After an uncertain outcome, inspect the destination before retrying.
 
 ### 3. Compact Results & Control Targeting
 
@@ -317,6 +337,12 @@ Bridge sends explicit cancel frames on timeout or client abort:
 | `MEDIA_NOT_FOUND` | Media URI does not exist or was deleted. |
 | `MEDIA_TYPE_UNSUPPORTED` | Invalid MIME type or collection mismatch (`images` vs `video`). |
 | `MEDIA_TOO_LARGE` | Declared or streamed size exceeds `maxBytes`; no partial data returned. |
+| `FILE_TRANSFER_DISABLED` | Configure a dedicated Bridge `transferDir`. |
+| `FILE_FOLDER_REQUIRED` | Choose a writable folder on the phone or renew its grant. |
+| `FILE_NOT_FOUND` / `FILE_EXISTS` | Check the source and parents or choose an unused destination. |
+| `FILE_TOO_LARGE` / `SCREENSHOT_TOO_LARGE` | The file or screenshot exceeds the effective byte limit. |
+| `THUMBNAIL_UNAVAILABLE` | Image decoding failed or a JPEG could not fit the requested limit. |
+| `FILE_UNAVAILABLE` / `FILE_CLEANUP_FAILED` | Check folder access, storage space and temporary files. |
 | `MEDIA_UNAVAILABLE` | Media provider or stream temporarily unreadable. |
 | `ACCESSIBILITY_UNAVAILABLE` | Phone Bridge Accessibility Service disabled or killed by OS. |
 | `DEVICE_LOCKED` | Device is locked; regular UI tools are blocked. |

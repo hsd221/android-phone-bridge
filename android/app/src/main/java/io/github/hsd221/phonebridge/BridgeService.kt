@@ -29,10 +29,12 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withContext
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import okio.ByteString
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.coroutines.resume
@@ -62,6 +64,7 @@ class BridgeService : Service() {
     private val epoch = AtomicLong(0)
     private val jobs = mutableMapOf<String, Job>()
     private val mutex = Mutex()
+    private var transfer: FileExchange? = null
     private var defaultNetwork: Network? = null
     var locationForeground = false; private set
     private val changes = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -156,6 +159,11 @@ class BridgeService : Service() {
                 linkStatusResource = R.string.verifying_connection; updateNotification()
                 webSocket.send(JSONObject().put("type", "hello").put("protocol", 1).put("deviceId", identity.deviceId).toString())
             } }
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) { scope.launch {
+                if (!continuation.isActive || webSocket !== socket) return@launch
+                if (bytes.size !in 40..FileExchange.MAX_FRAME) { webSocket.close(1008, "Invalid file frame"); return@launch }
+                transfer?.receive(bytes)
+            } }
             override fun onMessage(webSocket: WebSocket, text: String) { scope.launch {
                 if (!continuation.isActive || webSocket !== socket) return@launch
                 if (text.length > 65536) { webSocket.close(1008, "Request too large"); return@launch }
@@ -224,7 +232,17 @@ class BridgeService : Service() {
                             executeBatch(id, batch, ensure) { operationStarted = true }
                         } else {
                             operationStarted = tool in BridgeTools.operations
-                            JSONObject().put("ok", true).put("data", tools.execute(tool, args, target, ensure))
+                            val data = if (tool == "phone_file_transfer") {
+                                validateToolArguments(tool, args)
+                                val exchange = FileExchange(id, webSocket::send, args.getLong("maxBytes"), ensure)
+                                transfer = exchange
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        PhoneFiles(contentResolver, prefs, ensure).transfer(args, exchange)
+                                    }
+                                } finally { transfer = null }
+                            } else tools.execute(tool, args, target, ensure)
+                            JSONObject().put("ok", true).put("data", data)
                         }
                     }
                 }

@@ -3,6 +3,7 @@ package io.github.hsd221.phonebridge
 import android.content.ContentUris
 import android.content.ContentValues
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
@@ -16,6 +17,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.ByteArrayOutputStream
+import kotlin.random.Random
 
 @RunWith(AndroidJUnit4::class)
 class MediaReadTest {
@@ -52,6 +54,45 @@ class MediaReadTest {
         val encoded = if (expectedType == "image") content.getString("data") else content.getJSONObject("resource").getString("blob")
         assertArrayEquals(expected, Base64.decode(encoded, Base64.DEFAULT))
     }
+    private fun verifyThumbnail() {
+        val random = Random(377)
+        val image = Bitmap.createBitmap(IntArray(256 * 128) { random.nextInt() or 0xff000000.toInt() }, 256, 128, Bitmap.Config.ARGB_8888)
+        val screen = JSONObject().put("maxBytes", 2048)
+        assertEquals("SCREENSHOT_TOO_LARGE", assertThrows(ToolFailure::class.java) { encodeScreenshot(image, screen) {} }.code)
+        val output = encodeScreenshot(image, screen.put("onOversize", "thumbnail").put("thumbnailMaxDimension", 96)) {}
+        val jpeg = Base64.decode(output.getString("base64"), Base64.DEFAULT)
+        assertTrue(jpeg.size in 1..2048)
+        val decoded = requireNotNull(BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size))
+        assertEquals("image/jpeg", output.getString("mimeType"))
+        assertEquals(decoded.width.toDouble() / image.width, output.getDouble("scaleX"), 0.000001)
+        assertEquals(decoded.height.toDouble() / image.height, output.getDouble("scaleY"), 0.000001)
+        decoded.recycle()
+        val png = ByteArrayOutputStream().use {
+            assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+            image.recycle()
+            it.toByteArray()
+        }
+        val uri = insert("images", "image/png", "synthetic-thumbnail.png", png)
+        val request = args(uri, 2048).put("onOversize", "thumbnail").put("thumbnailMaxDimension", 96)
+        val result = session.call("phone_media_read", request)
+        val info = session.metadata(result).getJSONObject("data")
+        assertTrue(info.getBoolean("thumbnail"))
+        assertEquals("image/jpeg", info.getString("mimeType"))
+        assertEquals(png.size, info.getInt("originalSizeBytes"))
+        assertFalse(info.has("base64"))
+        val block = result.getJSONArray("content").getJSONObject(0)
+        assertEquals("image", block.getString("type"))
+        val encoded = Base64.decode(block.getString("data"), Base64.DEFAULT)
+        assertEquals(encoded.size, info.getInt("sizeBytes"))
+        assertTrue(encoded.size in 1..2048)
+        val thumb = requireNotNull(BitmapFactory.decodeByteArray(encoded, 0, encoded.size))
+        assertTrue(thumb.width in 1..96)
+        assertEquals(thumb.width, info.getInt("width"))
+        assertEquals(thumb.width, thumb.height * 2)
+        thumb.recycle()
+        session.denied("THUMBNAIL_UNAVAILABLE", "phone_media_read", request.put("maxBytes", 1))
+        verify(uri, png, "image", 5 * 1024 * 1024)
+    }
     @Test fun mediaContentRoundTripPermissionsLimitsAndDefaultDeny(): Unit = runBlocking {
         assumeTrue(session.arguments.getString("dataToolTest") == "true")
         val prefs = session.prefs
@@ -87,6 +128,7 @@ class MediaReadTest {
             session.shell("pm grant ${session.context.packageName} ${if (Build.VERSION.SDK_INT >= 33) "android.permission.READ_MEDIA_IMAGES" else "android.permission.READ_EXTERNAL_STORAGE"}")
             verify(image, png, "image")
             verify(image, png, "image", png.size)
+            verifyThumbnail()
             session.denied("MEDIA_TOO_LARGE", "phone_media_read", args(image, png.size - 1))
             session.denied("MEDIA_NOT_FOUND", "phone_media_read", args(Uri.parse("content://media/external/images/media/${Long.MAX_VALUE}")))
             if (Build.VERSION.SDK_INT >= 33) {

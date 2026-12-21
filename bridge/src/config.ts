@@ -1,7 +1,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
+import { inlineBytes } from './protocol.js';
 
 const configSchema = z.object({
   host: z.string().default('127.0.0.1'),
@@ -9,6 +10,9 @@ const configSchema = z.object({
   publicUrl: z.string().url(),
   harnessToken: z.string().min(32),
   stateFile: z.string().default('bridge-state.json'),
+  transferDir: z.string().min(1).refine(value => value.trim() !== '').optional(),
+  maxFileBytes: z.number().int().positive().optional(),
+  defaultImageBytes: inlineBytes.optional(),
   requestTimeoutMs: z.number().int().min(1000).max(60000).default(30000),
   allowInsecureLan: z.boolean().default(false),
   behindProxy: z.boolean().optional(),
@@ -40,6 +44,17 @@ export function loadConfig(path: string): Config {
   if (config.tls) {
     config.tls.certFile = resolve(base, config.tls.certFile);
     config.tls.keyFile = resolve(base, config.tls.keyFile);
+  }
+  if (config.transferDir) {
+    config.transferDir = resolve(base, config.transferDir);
+    const sensitive = [resolve(path), config.stateFile, config.tls?.certFile, config.tls?.keyFile];
+    if (sensitive.some(file => {
+      if (!file) return false;
+      const path = relative(config.transferDir!, file);
+      return !isAbsolute(path) && path !== '..' && !path.startsWith('..' + sep);
+    })) {
+      throw new Error('Use a dedicated transferDir separate from configuration, credentials and device state');
+    }
   }
   return config;
 }

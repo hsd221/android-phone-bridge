@@ -43,7 +43,8 @@ class MediaContentTest {
         assertArrayEquals(byteArrayOf(), readMediaBytes(ByteArrayInputStream(byteArrayOf()), 1) {})
         val extra = assertThrows(ToolFailure::class.java) { readMediaBytes(ByteArrayInputStream(data), data.size - 1) {} }
         assertEquals("MEDIA_TOO_LARGE", extra.code)
-        for (size in listOf(0, -1, 4194305)) {
+        assertArrayEquals(data, readMediaBytes(ByteArrayInputStream(data), 4194305) {})
+        for (size in listOf(0, -1, MAX_INLINE_BYTES + 1)) {
             assertEquals("INVALID_ARGUMENT", assertThrows(ToolFailure::class.java) {
                 readMediaBytes(ByteArrayInputStream(byteArrayOf()), size) {}
             }.code)

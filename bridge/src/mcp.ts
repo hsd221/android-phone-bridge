@@ -24,7 +24,8 @@ export function createMcpServer(call: Caller) {
     if (!isTool(tool)) throw new McpError(ErrorCode.InvalidParams, 'Unknown phone tool');
     const input = toolInputs[tool].safeParse(params.arguments ?? {});
     if (!input.success) return content(invalidArguments(input.error));
-    const result = await call(tool, input.data, extra.signal);
+    // 让常驻 Bridge 区分未指定的图片上限和显式传入的 1 MiB（包括 stdio 转发）。
+    const result = await call(tool, tool === 'phone_media_read' ? params.arguments : input.data, extra.signal);
     const blocks: CallToolResult['content'] = [];
     if (isBatchInput(input.data)) {
       const reply = mapBatchResult(input.data, result, (step, data) => appendBinary(blocks, step.tool, data));
@@ -50,7 +51,7 @@ function appendBinary(blocks: CallToolResult['content'], tool: ToolName, data: u
   const { mimeType, uri } = metadata;
   if (typeof base64 !== 'string' || typeof mimeType !== 'string') return;
   if (tool === 'phone_screenshot') {
-    if (mimeType !== 'image/png') return;
+    if (mimeType !== 'image/png' && !(mimeType === 'image/jpeg' && metadata.thumbnail === true)) return;
     blocks.push({ type: 'image', data: base64, mimeType });
   } else if (typeof uri === 'string') {
     if (['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(mimeType)) {

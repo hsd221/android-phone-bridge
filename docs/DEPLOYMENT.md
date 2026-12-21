@@ -97,6 +97,25 @@ node dist/cli.js serve --config bridge.config.json
 
 默认监听 `127.0.0.1:8787`，需保持进程持续运行。
 
+### 文件传输与图片大小
+
+先为 `transferDir` 创建专用目录。相对路径以 `bridge.config.json` 所在目录为准。凭据、设备状态、部署文件和可执行文件搜索路径应放在共享目录之外。Docker 部署请使用容器用户可写的持久化目录。Bridge 通过硬链接避免覆盖已有文件，因此接收目录需支持硬链接。
+
+可在现有配置中加入以下可选字段，保存后重启 Bridge。
+
+```json
+{
+  "transferDir": "shared-files",
+  "maxFileBytes": 67108864,
+  "defaultImageBytes": 2097152
+}
+```
+
+- 省略 `transferDir` 时无法列出 Bridge 目录或传输文件。手机端在 **访问 → 文件传输** 中选择可读写的文件夹，再分别开启所需工具。点击 **停止共享此文件夹** 可撤销授权。
+- `maxFileBytes` 限制单个文件的传输字节数，默认 64 MiB。单次调用可通过 `maxBytes` 进一步调低。传输沿用 `requestTimeoutMs`，默认 30 秒，最长 60 秒。
+- `defaultImageBytes` 设置媒体图片读取和截图的默认字节数，批量调用同样生效。单次调用的 `maxBytes` 优先。未配置时媒体读取默认 1 MiB、截图默认 6 MiB。内联内容允许 1 字节至 8 MiB，更大的原图可通过[文件传输](PROTOCOL.md#文件与图片传输)复制。
+- 新工具、缩略图选项和截图字节限制需要同时更新两端。原有配置和配对数据可以继续使用。
+
 ### 生成二维码与配对码
 在另一终端执行：
 

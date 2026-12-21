@@ -106,6 +106,25 @@ node dist/cli.js serve --config bridge.config.json
 
 By default it listens on `127.0.0.1:8787`.
 
+### File transfers and image size
+
+Use a dedicated, existing folder for `transferDir`. A relative value resolves from the directory containing `bridge.config.json`. Keep credentials, device state, deployment files and executable search paths outside this folder. In Docker, use a persistent directory writable by the container user. The Bridge needs hard link support to publish files without overwriting them.
+
+These optional fields can be added to the existing configuration. Restart the Bridge after editing it.
+
+```json
+{
+  "transferDir": "shared-files",
+  "maxFileBytes": 67108864,
+  "defaultImageBytes": 2097152
+}
+```
+
+- Omitting `transferDir` disables Bridge directory listings and file transfers. On the phone, select a writable folder in **Access → File transfers** and enable the individual tools. Use **Stop sharing this folder** to revoke access.
+- `maxFileBytes` caps each file transfer in bytes (default 64 MiB). A call may lower it with `maxBytes`. Transfers share the usual `requestTimeoutMs` deadline (default 30 s, maximum 60 s).
+- `defaultImageBytes` sets a default for images in `phone_media_read` and for screenshots, including batch calls. A per-call `maxBytes` takes precedence. Without this setting the defaults remain 1 MiB for media and 6 MiB for screenshots. Inline content accepts 1 byte through 8 MiB. Use a [file transfer](PROTOCOL-EN.md#file-and-image-transfers) for larger originals.
+- Update both ends before using the new tools, thumbnail options or custom screenshot limits. Existing pairing data and configuration remain valid.
+
 ### Generate QR or Text Pairing Code
 In a second terminal, generate a single-use pairing code:
 

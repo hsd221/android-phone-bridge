@@ -48,12 +48,13 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
             "phone_media" -> withContext(Dispatchers.IO) {
                 media(args.optString("kind", "all"), args.optInt("limit", 50), args.optBoolean("compact"))
             }.also { ensure() }
-            "phone_media_read" -> readMedia(args.getString("uri"), args.optInt("maxBytes", 1048576), ensure)
+            "phone_media_read" -> readMedia(args, ensure)
+            "phone_file_list" -> withContext(Dispatchers.IO) { PhoneFiles(service.contentResolver, prefs, ensure).list(args) }.also { ensure() }
             "phone_unlock" -> LocalUnlocker(service, prefs).unlock(ensure)
             "phone_lock" -> accessibility().lock(ensure)
             "phone_location" -> withTimeout(args.optLong("timeoutMs", 15000)) { location(ensure) }
             "phone_ui" -> accessibility().queryUi(UiQuery(args), ensure).also { ensure(); target.app = it.optString("packageName") }
-            "phone_screenshot" -> accessibility().screenshot(args.optInt("maxDimension", 1080), ensure) { target.app = it }
+            "phone_screenshot" -> accessibility().screenshot(args, ensure) { target.app = it }
             "phone_tap" -> tap(args, ensure, target)
             "phone_swipe" -> swipe(args, ensure)
             "phone_gesture" -> accessibility().trace(args.getString("packageName"), TouchGesture.parse(args), ensure)
@@ -87,6 +88,7 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
                 .put("locationForegroundService", service.locationForeground).put("notifications", Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS))
                 .put("notificationAccess", PhoneNotificationService.instance != null)
                 .put("mediaImages", mediaPermission("images")).put("mediaVideos", mediaPermission("videos"))
+                .put("transferFolder", prefs.transferTree != null)
                 .put("adbInput", shizukuStatus.optBoolean("available")))
             .put("appMode", policy.appMode.id).put("apps", apps)
             .put("shizuku", shizukuStatus.put("enabledByUser", prefs.shizukuEnabled))
@@ -197,7 +199,9 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
         if (Build.VERSION.SDK_INT >= 33) granted(Manifest.permission.READ_MEDIA_VIDEO) else granted(Manifest.permission.READ_EXTERNAL_STORAGE)
     }
 
-    private suspend fun readMedia(uriText: String, maxBytes: Int, ensure: () -> Unit): JSONObject = withContext(Dispatchers.IO) {
+    private suspend fun readMedia(args: JSONObject, ensure: () -> Unit): JSONObject = withContext(Dispatchers.IO) {
+        val uriText = args.getString("uri")
+        val maxBytes = args.optInt("maxBytes", 1048576)
         val reference = parseMediaUri(uriText) ?: throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_argument_invalid, "uri"))
         val requestContext = currentCoroutineContext()
         fun checkAccess() {
@@ -216,16 +220,29 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
                 val mime = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)) ?: ""
                 if (!isMediaMimeType(reference.kind, mime)) throw ToolFailure("MEDIA_TYPE_UNSUPPORTED", text(R.string.err_media_type_unsupported))
                 val sizeIndex = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
-                if (!cursor.isNull(sizeIndex) && cursor.getLong(sizeIndex) > maxBytes) throw ToolFailure("MEDIA_TOO_LARGE", text(R.string.err_media_too_large, maxBytes))
+                val size = if (cursor.isNull(sizeIndex)) null else cursor.getLong(sizeIndex)
                 val name = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME))?.take(200)
-                mime.lowercase(java.util.Locale.ROOT) to name
+                Triple(mime.lowercase(java.util.Locale.ROOT), name, size)
             } ?: throw ToolFailure("MEDIA_UNAVAILABLE", text(R.string.err_media_unavailable))
             checkAccess()
-            val bytes = resolver.openInputStream(uri)?.use { readMediaBytes(it, maxBytes, ::checkAccess) }
-                ?: throw ToolFailure("MEDIA_UNAVAILABLE", text(R.string.err_media_unavailable))
-            val result = JSONObject().put("uri", uriText).put("mimeType", metadata.first)
-                .put("name", metadata.second ?: JSONObject.NULL).put("sizeBytes", bytes.size)
+            val (mime, name, size) = metadata
+            var thumbnail: Thumbnail? = null
+            val bytes = try {
+                if (size != null && size > maxBytes) throw ToolFailure("MEDIA_TOO_LARGE", text(R.string.err_media_too_large, maxBytes))
+                resolver.openInputStream(uri)?.use { readMediaBytes(it, maxBytes, ::checkAccess) }
+                    ?: throw ToolFailure("MEDIA_UNAVAILABLE", text(R.string.err_media_unavailable))
+            } catch (failure: ToolFailure) {
+                if (failure.code != "MEDIA_TOO_LARGE" || args.optString("onOversize") != "thumbnail") throw failure
+                thumbnail = imageThumbnail(resolver, uri, args, maxBytes.toLong(), ::checkAccess)
+                thumbnail.bytes
+            }
+            val result = JSONObject().put("uri", uriText).put("mimeType", if (thumbnail == null) mime else "image/jpeg")
+                .put("name", name ?: JSONObject.NULL).put("sizeBytes", bytes.size)
                 .put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP)).put("capturedAt", System.currentTimeMillis())
+            thumbnail?.let {
+                result.put("thumbnail", true).put("width", it.width).put("height", it.height)
+                    .put("originalSizeBytes", size ?: JSONObject.NULL).put("originalMimeType", mime)
+            }
             checkAccess()
             result
         } catch (_: SecurityException) {

@@ -10,16 +10,17 @@ import { createBridge } from '../bridge/src/server.js';
 import type { Config } from '../bridge/src/config.js';
 
 const serial = process.argv[2];
-if (!serial || !/^emulator-\d+$/.test(serial) || process.argv.length !== 3) throw new Error('Explicit dedicated emulator serial required. This test clears test-app data and writes only synthetic media and clipboard data.');
+if (!serial || !/^emulator-\d+$/.test(serial) || process.argv.length !== 3) throw new Error('Explicit dedicated emulator serial required. This test clears test-app data and writes only synthetic media, files and clipboard data.');
 const execFile = promisify(execFileCallback);
 const adb = async (...args: string[]) => {
   try { return (await execFile('adb', ['-s', serial, ...args], { timeout: 240000, maxBuffer: 1024 * 1024 })).stdout; }
   catch { throw new Error(`Dedicated emulator command failed (${args[0]}); instrumentation arguments are intentionally omitted.`); }
 };
 const dir = await mkdtemp(join(tmpdir(), 'phone-bridge-data-'));
+const transferDir = await mkdtemp(join(dir, 'files-'));
 const token = randomBytes(32).toString('base64url');
 const config: Config = { host: '127.0.0.1', port: 0, publicUrl: 'http://10.0.2.2:8787', harnessToken: token,
-  stateFile: join(dir, 'state.json'), requestTimeoutMs: 30000, allowInsecureLan: true };
+  stateFile: join(dir, 'state.json'), requestTimeoutMs: 30000, allowInsecureLan: true, transferDir };
 const bridge = createBridge(config);
 const cached = process.env.PHONE_BRIDGE_SHIZUKU_APK;
 const apk = cached ?? join(dir, 'shizuku.apk');
@@ -46,6 +47,12 @@ try {
   for (const path of [resolve('android/app/build/outputs/apk/debug/app-debug.apk'), resolve('android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk')]) await adb('install', '-r', path);
   await reset();
   await instrument('MediaReadTest');
+  await reset();
+  const bytes = randomBytes(1024 * 1024 + 17);
+  await writeFile(join(transferDir, 'fixture.bin'), bytes);
+  await instrument('FileTransferTest');
+  assert(bytes.equals(await readFile(join(transferDir, 'returned.bin'))), 'Binary file changed in transit');
+  assert(bytes.equals(await readFile(join(transferDir, 'fixture.bin'))), 'Original file changed');
   if (!cached) {
     const response = await fetch('https://github.com/RikkaApps/Shizuku/releases/download/v13.6.0/shizuku-v13.6.0.r1086.2650830c-release.apk', { signal: AbortSignal.timeout(60000) });
     assert(response.ok, `Pinned Shizuku download failed: ${response.status}`);

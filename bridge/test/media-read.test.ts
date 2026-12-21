@@ -10,8 +10,8 @@ const uri = 'content://media/external/images/media/123';
 test('binary media has a bounded canonical URI contract and a separate read grant', () => {
   assert.deepEqual(toolInputs.phone_media_read.parse({ uri }), { uri, maxBytes: 1048576 });
   assert.equal(isOperation('phone_media_read'), false);
-  for (const maxBytes of [1, 1048576, 4194304]) assert(toolInputs.phone_media_read.safeParse({ uri, maxBytes }).success);
-  for (const maxBytes of [0, -1, 4194305, 1.2, '100']) assert(!toolInputs.phone_media_read.safeParse({ uri, maxBytes }).success);
+  for (const maxBytes of [1, 1048576, 4194304, 4194305, 8388608]) assert(toolInputs.phone_media_read.safeParse({ uri, maxBytes }).success);
+  for (const maxBytes of [0, -1, 8388609, 1.2, '100']) assert(!toolInputs.phone_media_read.safeParse({ uri, maxBytes }).success);
   for (const invalid of ['file:///sdcard/x.png', 'content://other/external/images/media/1',
     'content://media/internal/images/media/1', 'content://media/external_primary/images/media/1',
     'content://media/external/images/media/0', 'content://media/external/images/media/01',
@@ -22,6 +22,19 @@ test('binary media has a bounded canonical URI contract and a separate read gran
   assert(toolInputs.phone_media_read.safeParse({ uri: 'content://media/external/video/media/9' }).success);
   assert(!toolInputs.phone_media_read.safeParse({ uri, force: true }).success);
   assert(!toolInputs.phone_clipboard.safeParse({ coerceUri: true }).success);
+});
+
+test('thumbnails are opt-in on images only and preserve legacy screenshot arguments', () => {
+  assert.deepEqual(toolInputs.phone_screenshot.parse({}), { maxDimension: 1080 });
+  for (const [schema, args] of [[toolInputs.phone_media_read, { uri }], [toolInputs.phone_screenshot, {}]] as const) {
+    const options = { ...args, onOversize: 'thumbnail', thumbnailMaxDimension: 256, maxBytes: 4096 };
+    assert(schema.safeParse(options).success);
+    for (const bad of [{ onOversize: 'error' }, { onOversize: true }, { thumbnailMaxDimension: 0 },
+      { thumbnailMaxDimension: 2049 }, { maxBytes: 0 }, { maxBytes: '1024' }]) {
+      assert(!schema.safeParse({ ...options, ...bad }).success);
+    }
+  }
+  assert(!toolInputs.phone_media_read.safeParse({ uri: 'content://media/external/video/media/1', onOversize: 'thumbnail' }).success);
 });
 
 test('media MCP content preserves bytes exactly once for common images and other media resources', async () => {

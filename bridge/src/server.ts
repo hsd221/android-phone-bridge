@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { PhoneBroker } from './broker.js';
 import { IdentityStore, secureEqual } from './identity.js';
 import { createMcpServer } from './mcp.js';
-import { bridgeInfo, failure, isTool, PROTOCOL_VERSION, BRIDGE_VERSION } from './protocol.js';
+import { bridgeInfo, failure, isTool, PROTOCOL_VERSION, BRIDGE_VERSION, WS_PAYLOAD_BYTES } from './protocol.js';
 import type { Config } from './config.js';
 
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -30,8 +30,8 @@ function json(res: ServerResponse, status: number, value: unknown) {
 }
 export function createBridge(config: Config) {
   const identities = new IdentityStore(config.stateFile);
-  const broker = new PhoneBroker(config.requestTimeoutMs);
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 12 * 1024 * 1024, perMessageDeflate: false });
+  const broker = new PhoneBroker(config.requestTimeoutMs, config);
+  const wss = new WebSocketServer({ noServer: true, maxPayload: WS_PAYLOAD_BYTES, perMessageDeflate: false });
   const server = config.tls ? createHttpsServer({ cert: readFileSync(config.tls.certFile), key: readFileSync(config.tls.keyFile) }) : createHttpServer();
   let pairAttempts = 0;
   let attemptReset = Date.now() + 60000;

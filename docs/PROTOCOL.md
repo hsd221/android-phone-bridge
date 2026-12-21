@@ -142,7 +142,7 @@ Authorization: Bearer <phone-token>
 
 ### 2. 工具列表与坐标体系
 
-协议共包含 21 项工具（完整 Zod Schema 见 `bridge/src/protocol.ts`）：
+协议共包含 23 项工具（完整 Zod Schema 见 `bridge/src/protocol.ts`）：
 
 - `phone_status`：查询连接状态、Android 版本、两级暂停标志、逐工具权限（`tools`，保留旧版 `capabilities` 兼容字段）、应用授权及 Shizuku 状态。`appVersion` 与 `appVersionCode` 标识手机端版本；`screen` 返回亮屏、锁屏、设备锁与首解状态；`unlock` 返回独立授权、本地凭据是否已配置、重试阻塞标志及 `lastAttempt` 固定字段（不包含凭据或屏幕内容）。
 - `phone_device_info`：返回机型、Android 版本、安全补丁、电量与充电状态、屏幕分辨率、密度、语言与时区。
@@ -151,12 +151,14 @@ Authorization: Bearer <phone-token>
 - `phone_clipboard`：空参数 `{}`，要求设备未锁屏并开启该工具。启用并授权非 Root Shizuku 时优先通过 shell UID 2000 服务读取本用户剪贴板，否则回退原生 API。成功时返回 `available: true`、`hasText`、`text`（首项文本，最多 10000 个 UTF-16 代码单元）、`label`（最多 200 字符）、`truncated`、`path`（`android` 或 `shizuku`）及 `capturedAt`；非文本项返回 `hasText: false, text: null`（不读取 URI/Intent）。两条路径均返回空值时统一报 `CLIPBOARD_UNAVAILABLE`（Android 无法区分空剪贴板与后台拒读）。
 - `phone_set_clipboard`：替换文本剪贴板，受工具及操作授权控制（系统可能弹出剪贴板隐私提示）。
 - `phone_media`：按 `images`、`videos` 或 `all` 列出共享媒体元数据（`all` 合并后按添加时间倒序取前 `limit` 项），需授予对应 Android 媒体权限，不返回文件内容。
-- `phone_media_read`：参数 `{uri, maxBytes?}`。仅接受 `phone_media` 返回的规范条目 URI（`content://media/external/images/media/<id>` 或 `content://media/external/video/media/<id>`，`id` 为无前导零正 64 位有符号整数），拒绝自定义 provider、查询参数、fragment 或转义路径。需单独开启工具并保有对应图片/视频系统权限。`maxBytes` 为 `1`–`4194304`（默认 `1048576`），超限报错且不返回截断数据；MIME 需匹配 `image/*` 或 `video/*`。返回 `{uri, mimeType, name, sizeBytes, base64, capturedAt}`；MCP 将常见图片（PNG/JPEG/WebP/GIF）映射为图像块，其余转为嵌入二进制资源，并在文本元数据中省略 Base64。该请求按读取类处理（`pausedOperations` 不阻止，`pausedAll`、撤权或取消会中断）。
+- `phone_media_read`：参数 `{uri, maxBytes?, onOversize?, thumbnailMaxDimension?}`。仅接受 `phone_media` 返回的规范条目 URI（`content://media/external/images/media/<id>` 或 `content://media/external/video/media/<id>`，`id` 为无前导零正 64 位有符号整数），拒绝自定义 provider、查询参数、fragment 或转义路径。需单独开启工具并保有对应图片/视频系统权限。`maxBytes` 为 `1`–`8388608`（默认 `1048576`），默认超限报错且不返回截断数据。MIME 需匹配 `image/*` 或 `video/*`。返回 `{uri, mimeType, name, sizeBytes, base64, capturedAt}`；MCP 将常见图片（PNG/JPEG/WebP/GIF）映射为图像块，其余转为嵌入二进制资源，并在文本元数据中省略 Base64。该请求按读取类处理（`pausedOperations` 不阻止，`pausedAll`、撤权或取消会中断）。
+- `phone_file_list` 列出手机或 Bridge 共享目录。指定 `side`（`phone` 或 `bridge`），可选目录 `path`（省略表示根目录）、`limit`（1–100，默认 50）和 `offset`（0–100000，默认 0）。`entries` 包含 `name`、`type`（`file` 或 `directory`）和可为空的 `sizeBytes`。使用 `nextOffset` 翻页，为 null 时已到末页。
+- `phone_file_transfer` 根据 `direction`（`phone_to_bridge` 或 `bridge_to_phone`）、`phonePath` 和 `bridgePath` 复制单个文件。可传 `maxBytes` 进一步降低 `maxFileBytes` 配置的单文件上限（默认 64 MiB）。返回两端路径、方向、实际 `sizeBytes`、小写十六进制 `sha256` 和 `thumbnail`。
 - `phone_unlock`：空参数 `{}`，唤醒并按本机配置尝试解锁。需同时开启 `phone_unlock` 工具、独立解锁授权且未处于暂停；开启全部工具不会开启该授权。PIN、密码和图案不出现在协议字段中。成功返回 `unlocked: true`、`path`（`already_unlocked`、`system`、`local_credential`、`shizuku`）与屏幕状态；Shizuku 在凭据输入开始前不可用可回退无障碍，输入开始后失败不切换路径，也不自动重试。
 - `phone_lock`：空参数 `{}`，通过无障碍 `GLOBAL_ACTION_LOCK_SCREEN` 请求锁屏。默认关闭且不继承旧操作能力组授权，受两级暂停控制；未锁屏时需实际前台及全部可见窗口具备操作授权。系统不支持返回 `ACTION_UNAVAILABLE`，拒绝派发返回 `ACTION_REJECTED`，无障碍未开启返回 `ACCESSIBILITY_UNAVAILABLE`。成功返回 `accepted: true, alreadyLocked, path`（`accessibility` 或已锁屏时 `none` 而不唤醒屏幕）；结果是否生效以 `phone_status.screen` 为准，结果不明时禁止重放。
 - `phone_location`：获取经纬度、精度与时间戳。
 - `phone_ui`：读取当前可见窗口的无障碍节点树。保留不可见父容器中的可见子控件，输出 `clickable` 与 `longClickable`，过滤隐藏节点，受节点上限与可见窗口/控件应用授权限制。
-- `phone_screenshot`：截取当前屏幕 PNG（返回 `base64` 与物理/缩放分辨率元数据）。
+- `phone_screenshot`：截取当前屏幕 PNG，可选择超限时返回 JPEG 缩略图。返回 `base64`、图片与屏幕尺寸，`scaleX`、`scaleY` 按实际输出图计算。
 - `phone_open_app`：启动已授权包名的应用。
 - `phone_tap`：支持 `nodeId`、精确 `target` 或物理坐标 `x,y`（三选一），可选 `durationMs`（50–2000，默认 50）。坐标模式派发定时手势（ADB 路径用同点滑动实现长按）；节点模式在 `durationMs >= 500` 时调用 `ACTION_LONG_CLICK`，否则调用 `ACTION_CLICK`（节点长按由目标应用处理时长，不支持时返回 `ACTION_UNAVAILABLE`）。
 - `phone_swipe`：按屏幕物理坐标两点滑动。
@@ -165,6 +167,24 @@ Authorization: Bearer <phone-token>
 - `phone_back`：对预期前台应用触发系统返回。
 - `phone_key`：`key` 限 `HOME`、`BACK`、`ENTER`、`TAB`，可选 `packageName` 断言前台应用（省略时按实际前台执行，适合已授权的系统弹窗）。校验全部可见窗口的操作授权且始终拦截锁屏和桥自身界面；Shizuku 可用时走固定按键通道，否则使用无障碍全局动作、IME Enter 或焦点步进。
 - `phone_batch`：合并 1–8 步到单个请求中执行（见下文）。
+
+#### 文件与图片传输
+
+先[配置共享目录](DEPLOYMENT.md#文件传输与图片大小)。完整状态中的 `permissions.transferFolder` 表示手机已选择文件夹。两个文件工具都需要手机在线并独立授权，包括查看 Bridge 目录。两者均不参加批量调用。暂停操作会阻止传输，暂停全部还会阻止列目录。
+
+路径以各自共享目录为起点，用 `/` 分隔。复制时两端路径都要包含文件名。目标父目录必须已存在，重名时拒绝写入。拒绝绝对路径、`.`、`..`、空路径段、反斜杠、Windows 保留名称和 Bridge 内的符号链接。
+
+| 用途 | 工具 | 参数 |
+| --- | --- | --- |
+| 浏览手机图片目录 | `phone_file_list` | `{"side":"phone","path":"Pictures"}` |
+| 把 PDF 复制到手机 | `phone_file_transfer` | `{"direction":"bridge_to_phone","bridgePath":"report.pdf","phonePath":"Inbox/report.pdf"}` |
+| 把照片传到 Bridge，最多 512 KiB | `phone_file_transfer` | `{"direction":"phone_to_bridge","phonePath":"Pictures/camera.jpg","bridgePath":"photo.jpg","maxBytes":524288,"onOversize":"thumbnail","thumbnailMaxDimension":960}` |
+
+读取媒体图片和截图时，`maxBytes` 优先于 `defaultImageBytes`。两项都省略时，媒体读取默认 1 MiB，截图默认 6 MiB。为在 WebSocket 单条 12 MiB 预算内留出 Base64 和 JSON 空间，内联结果允许 1–8388608 字节。批量调用仍共用 10 MiB 序列化结果预算。更大的原图可走文件传输。
+
+上述图片调用和手机向 Bridge 发送图片都支持 `onOversize`，默认为 `error`。选择 `thumbnail` 时，仅在原图超限后由手机生成 JPEG。`thumbnailMaxDimension` 指定最长边 1–2048 像素，默认 1024。手机保留纵横比，必要时继续降低质量和尺寸。缩略图结果含 `thumbnail: true`、`mimeType: "image/jpeg"`、`width` 和 `height`。指定的目标文件名保持不变。原文件不受影响，超限时不会返回截断内容。视频和 Bridge 向手机传输不支持缩略图。
+
+**分块协议** 沿用已配对的 WebSocket。普通请求获准后，手机发起每次二进制交换。帧头为请求 UUID 的 36 字节 ASCII 和从 0 递增的大端 uint32 序号。手机上传时追加最多 256 KiB 数据，等待 Bridge 回应同一帧头。下载时手机仅发帧头，Bridge 返回相同帧头和数据。空数据块表示结束。手机通过普通 JSON 结果回报大小和摘要，Bridge 校验后再报告成功。若操作结果未知，先检查目标文件，避免重复传输。
 
 ### 3. 精简返回与控件定位
 
@@ -316,6 +336,12 @@ Bridge 超时或调用方中断时会发送取消帧：
 | `MEDIA_NOT_FOUND` | 规范 URI 所指的媒体条目不存在或已删除。 |
 | `MEDIA_TYPE_UNSUPPORTED` | 媒体 MIME 无效，或与图片/视频集合不匹配。 |
 | `MEDIA_TOO_LARGE` | 文件声明或流式大小超出 `maxBytes` 限制。 |
+| `FILE_TRANSFER_DISABLED` | 请先配置 Bridge 专用收发目录 `transferDir`。 |
+| `FILE_FOLDER_REQUIRED` | 手机未选择可读写文件夹或已失去授权。 |
+| `FILE_NOT_FOUND` / `FILE_EXISTS` | 请检查源文件、父目录或改用未占用的目标文件名。 |
+| `FILE_TOO_LARGE` / `SCREENSHOT_TOO_LARGE` | 文件或截图超过生效的字节上限。 |
+| `THUMBNAIL_UNAVAILABLE` | 图片解码失败或无法生成符合上限的 JPEG。 |
+| `FILE_UNAVAILABLE` / `FILE_CLEANUP_FAILED` | 请检查目录权限、剩余空间及临时文件。 |
 | `MEDIA_UNAVAILABLE` | 媒体 provider 或内容暂不可读。 |
 | `ACCESSIBILITY_UNAVAILABLE` | 无障碍服务未启用或被系统终止。 |
 | `DEVICE_LOCKED` | 设备处于锁屏状态，常规界面工具拒绝访问。 |

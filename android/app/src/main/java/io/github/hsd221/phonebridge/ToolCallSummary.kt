@@ -123,6 +123,8 @@ private fun actionName(tool: String) = when (tool) {
     "phone_set_clipboard" -> R.string.call_set_clipboard
     "phone_media" -> R.string.call_media
     "phone_media_read" -> R.string.call_media_read
+    "phone_file_list" -> R.string.call_file_list
+    "phone_file_transfer" -> R.string.call_file_transfer
     "phone_location" -> R.string.call_location
     "phone_ui" -> R.string.call_ui
     "phone_screenshot" -> R.string.call_screenshot

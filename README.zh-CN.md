@@ -127,14 +127,15 @@ flowchart LR
 
 ## MCP 工具能力
 
-共暴露 **21 项 MCP 工具**，覆盖上下文感知、屏幕交互、本地锁屏/解锁与批量编排：
+共暴露 **23 项 MCP 工具**，覆盖上下文感知、屏幕交互、文件传输、本地锁屏/解锁与批量编排：
 
 - **状态与感知（10）**：`phone_status` · `phone_device_info` · `phone_apps` · `phone_ui` · `phone_screenshot` · `phone_notifications` · `phone_clipboard` · `phone_media` · `phone_media_read` · `phone_location`
 - **交互与控制（10）**：`phone_open_app` · `phone_tap` · `phone_swipe` · `phone_gesture` · `phone_input` · `phone_back` · `phone_key` · `phone_set_clipboard` · `phone_lock` · `phone_unlock`
+- **文件传输（2）** 包括 `phone_file_list` 和 `phone_file_transfer`
 - **批量编排（1）**：`phone_batch`（单次请求 1–8 步顺序执行或并行只读）
 
 <details>
-<summary>展开查看 21 项工具详情与实用特性</summary>
+<summary>展开查看 23 项工具详情与实用特性</summary>
 
 | 类别 | 工具名 | 核心能力 |
 | :--- | :--- | :--- |
@@ -142,11 +143,11 @@ flowchart LR
 | | `phone_device_info` | 机型、Android 版本、安全补丁、电量、屏幕物理参数、语言与时区 |
 | | `phone_apps` | 按名称或包名搜索已安装的可启动应用，支持分页与精简返回 |
 | | `phone_ui` | 读取可见窗口无障碍节点树，支持关键词搜索、`actionableOnly` 与 `waitMs` |
-| | `phone_screenshot` | 返回屏幕 PNG 截图及 `scaleX` / `scaleY` 缩放比例 |
+| | `phone_screenshot` | 返回屏幕 PNG 截图或按需压缩的 JPEG 缩略图，附带 `scaleX` / `scaleY` 缩放比例 |
 | | `phone_notifications` | 读取已授权应用的活动通知标题与正文摘要 |
 | | `phone_clipboard` | 解锁状态下读取剪贴板文本（配合非 Root Shizuku 支持后台读取） |
 | | `phone_media` | 按图片 / 视频 / 全部列出共享媒体元数据 |
-| | `phone_media_read` | 按 `phone_media` 返回的规范 URI 有界读取媒体内容（默认 1 MiB，上限 4 MiB） |
+| | `phone_media_read` | 按 `phone_media` 返回的 URI 读取图片或视频，可指定字节上限，图片超限可选缩略图 |
 | | `phone_location` | 获取设备当前经纬度与精度（需“始终允许”后台定位） |
 | **交互与控制** | `phone_open_app` | 启动已授权包名的应用 |
 | | `phone_tap` | 通过 `nodeId`、唯一精确 `target` 或物理坐标点击 / 长按（50–2000 ms） |
@@ -158,13 +159,21 @@ flowchart LR
 | | `phone_set_clipboard` | 替换设备文本剪贴板 |
 | | `phone_lock` | 独立授权通过无障碍主动锁屏 |
 | | `phone_unlock` | 独立授权且无参数（`{}`）唤醒并使用手机本地加密凭据解锁 |
-| **批量编排** | `phone_batch` | 1–8 步顺序执行（首错停止，支持 `delayMs`）或并行只读；不含嵌套与锁屏/解锁 |
+| **文件传输** | `phone_file_list` | 按 `side` 分页列出手机或 Bridge 共享目录的内容 |
+| | `phone_file_transfer` | 用 `direction`、`phonePath` 和 `bridgePath` 双向复制文件，保留同名文件 |
+| **批量编排** | `phone_batch` | 1–8 步顺序执行（首错停止，支持 `delayMs`）或并行只读；不含嵌套、文件工具与锁屏/解锁 |
 
 - **精简模式（`compact: true`）**：`phone_status`、`phone_apps`、`phone_notifications`、`phone_media`、`phone_ui` 均支持压缩返回体。
 - **精确等待**：`phone_tap` 与 `phone_input` 可通过 `target` + `waitMs` 等待目标控件出现后单步命中。
 - **调用提示**：通知栏支持展开查看近期摘要与目标区域，Android 16+ 可按需开启标准 Live Updates 实时胶囊。
 
 </details>
+
+### 传文件和图片
+
+在手机 **访问 → 文件传输** 中选择一个专用文件夹，按需开启列表和传输工具。在 Bridge 配置中设置 `transferDir` 指向另一个专用目录并重启服务。两端路径都相对各自的共享目录，目标目录需已存在。参见[配置说明](docs/DEPLOYMENT.md#文件传输与图片大小)和[参数示例](docs/PROTOCOL.md#文件与图片传输)。
+
+用 `maxBytes` 指定本次图片的字节上限。需要预览大图时，添加 `"onOversize": "thumbnail"`，手机会在发送前生成符合上限的 JPEG 缩略图。未超限时保留原图。
 
 ---
 
@@ -244,7 +253,7 @@ docker compose exec bridge node /app/dist/cli.js pair
 | 文档 | 内容摘要 |
 | :--- | :--- |
 | [部署与使用指南 (DEPLOYMENT.md)](docs/DEPLOYMENT.md) | Docker / 单文件 / 源码部署、扫码配对、Caddy 反代、systemd 与凭证撤销 |
-| [通信协议规范 (PROTOCOL.md)](docs/PROTOCOL.md) | WebSocket 握手、21 项工具参数与坐标换算、批量调用与错误码表 |
+| [通信协议规范 (PROTOCOL.md)](docs/PROTOCOL.md) | WebSocket 握手、23 项工具参数与坐标换算、批量调用与错误码表 |
 | [技术实现与架构设计 (IMPLEMENTATION.md)](docs/IMPLEMENTATION.md) | 模块职责、出站中继、双重凭证隔离、无障碍多窗口校验、Shizuku 与本地解锁 |
 | [Android 界面与组件 (ANDROID-UI.md)](docs/ANDROID-UI.md) | 三页分工、黑白名单 / YOLO 权限模式、调用状态提示、语言资源与自动更新 |
 | [测试与设备验收记录 (TESTING.md)](docs/TESTING.md) | 自动化检查命令、AOSP 模拟器闭环、CI 矩阵与实体真机 10 步验收 |

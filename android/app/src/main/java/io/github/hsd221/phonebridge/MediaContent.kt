@@ -5,6 +5,9 @@ import java.io.InputStream
 
 data class MediaReference(val kind: String, val id: Long)
 
+// WebSocket 单条消息的 12 MiB 预算需容纳 Base64 和 JSON。文件分块不受此限制。
+internal const val MAX_INLINE_BYTES = 12 * 1024 * 1024 * 2 / 3
+
 private val mediaUriPattern = Regex("content://media/external/(images|video)/media/([1-9][0-9]{0,18})")
 private val mediaMimePattern = Regex("(image|video)/[A-Za-z0-9][A-Za-z0-9!#$%&'+.^_`|~-]*", RegexOption.IGNORE_CASE)
 
@@ -26,7 +29,7 @@ fun isMediaMimeType(kind: String, mime: String): Boolean {
 
 /** Read at most the limit plus one sentinel byte, regardless of provider metadata. */
 fun readMediaBytes(stream: InputStream, maxBytes: Int, ensure: () -> Unit): ByteArray {
-    if (maxBytes !in 1..4194304) throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_argument_invalid, "maxBytes"))
+    if (maxBytes !in 1..MAX_INLINE_BYTES) throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_argument_invalid, "maxBytes"))
     val output = ByteArrayOutputStream(minOf(maxBytes, 8192))
     val buffer = ByteArray(8192)
     while (true) {

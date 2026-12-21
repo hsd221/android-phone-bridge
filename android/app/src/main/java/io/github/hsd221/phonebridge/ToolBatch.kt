@@ -57,7 +57,7 @@ internal class ToolBatch private constructor(val steps: List<BatchStep>, private
                     val step = array.optJSONObject(i) ?: invalidArgument("steps")
                     step.requireOnly(setOf("tool", "args", "delayMs"))
                     val tool = step.opt("tool") as? String ?: invalidArgument("tool")
-                    if (tool in setOf("phone_batch", "phone_unlock", "phone_lock")) invalidArgument("tool")
+                    if (tool in setOf("phone_batch", "phone_unlock", "phone_lock", "phone_file_list", "phone_file_transfer")) invalidArgument("tool")
                     val operation = tool in BridgeTools.operations
                     if (parallel && (operation || !seen.add(tool) || step.has("delayMs"))) invalidArgument("mode")
                     if (tool in binaryTools) {

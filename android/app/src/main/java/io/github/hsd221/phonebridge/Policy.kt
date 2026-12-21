@@ -7,11 +7,11 @@ enum class Capability { LOCATION, UI, SCREENSHOT, OPERATE, DEVICE, APPS, NOTIFIC
 object BridgeTools {
     val all = listOf(
         "phone_device_info", "phone_apps", "phone_notifications", "phone_clipboard", "phone_set_clipboard", "phone_media", "phone_media_read",
-        "phone_location", "phone_ui", "phone_screenshot", "phone_open_app",
+        "phone_file_list", "phone_file_transfer", "phone_location", "phone_ui", "phone_screenshot", "phone_open_app",
         "phone_tap", "phone_swipe", "phone_gesture", "phone_input", "phone_back", "phone_key", "phone_unlock", "phone_lock",
     )
-    val operations = setOf("phone_unlock", "phone_lock", "phone_open_app", "phone_tap", "phone_swipe", "phone_gesture", "phone_input", "phone_back", "phone_key", "phone_set_clipboard")
-    val explicitOnly = setOf("phone_media_read", "phone_gesture")
+    val operations = setOf("phone_unlock", "phone_lock", "phone_open_app", "phone_tap", "phone_swipe", "phone_gesture", "phone_input", "phone_back", "phone_key", "phone_set_clipboard", "phone_file_transfer")
+    val explicitOnly = setOf("phone_media_read", "phone_gesture", "phone_file_list", "phone_file_transfer")
 
     fun capability(tool: String) = when (tool) {
         "phone_device_info" -> Capability.DEVICE
@@ -56,9 +56,9 @@ data class AccessPolicy(
         // Status stays available as a non-sensitive way to learn why requests are denied.
         if (tool == "phone_status") return
         if (pausedAll) throw ToolFailure("PAUSED", text(R.string.err_access_paused))
-        val capability = BridgeTools.capability(tool) ?: throw ToolFailure("UNKNOWN_TOOL", text(R.string.err_unknown_tool))
+        if (tool !in BridgeTools.all) throw ToolFailure("UNKNOWN_TOOL", text(R.string.err_unknown_tool))
         if (tool in BridgeTools.operations && pausedOperations) throw ToolFailure("OPERATIONS_PAUSED", text(R.string.err_operations_paused))
-        val allowed = if (tool == "phone_lock" || tool in BridgeTools.explicitOnly || toolPermissionsConfigured || tools.isNotEmpty()) tool in tools else capability in capabilities
+        val allowed = if (tool == "phone_lock" || tool in BridgeTools.explicitOnly || toolPermissionsConfigured || tools.isNotEmpty()) tool in tools else BridgeTools.capability(tool) in capabilities
         if (!allowed) throw ToolFailure("CAPABILITY_DENIED", text(R.string.err_tool_disabled, tool))
         if (tool == "phone_unlock" && !unlockEnabled) throw ToolFailure("CAPABILITY_DENIED", text(R.string.err_unlock_authorization_required))
     }

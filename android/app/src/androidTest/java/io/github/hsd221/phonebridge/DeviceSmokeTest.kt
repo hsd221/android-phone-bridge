@@ -278,6 +278,17 @@ class DeviceSmokeTest {
             assertTrue(image.getString("data").length > 100)
             assertTrue(image.getInt("displayWidth") >= image.getInt("width"))
             assertTrue(image.getInt("displayHeight") >= image.getInt("height"))
+            delay(600) // 两次系统截图需留出频率限制间隔。
+            val preview = ok("phone_screenshot", JSONObject().put("maxDimension", 720)
+                .put("maxBytes", 4096).put("onOversize", "thumbnail").put("thumbnailMaxDimension", 96))
+            assertTrue(preview.getBoolean("thumbnail"))
+            assertEquals("image/jpeg", preview.getString("mimeType"))
+            assertTrue(preview.getInt("sizeBytes") in 1..4096)
+            for (axis in listOf("Width" to "X", "Height" to "Y")) {
+                val actual = preview.getInt(axis.first.lowercase())
+                assertTrue(actual in 1..96)
+                assertEquals(actual.toDouble() / preview.getInt("display" + axis.first), preview.getDouble("scale" + axis.second), 1e-8)
+            }
             val bounds = button.getJSONArray("bounds")
             ok("phone_tap", app().put("x", (bounds.getInt(0) + bounds.getInt(2)) / 2).put("y", (bounds.getInt(1) + bounds.getInt(3)) / 2))
             val display = context.resources.displayMetrics

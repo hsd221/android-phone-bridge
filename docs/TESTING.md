@@ -89,6 +89,7 @@ npm run test:android:boot -- emulator-5554
 | 冷启动与本地解锁 | API 35 专用模拟器；重启后台恢复及合成锁屏凭据解锁 | `test:android:boot`、`test:android:unlock` |
 | 非 Root Shizuku | API 35 专用模拟器（shell UID 2000）；本地解锁、固定输入通道、断连与降级边界 | `test:android:unlock:shizuku` |
 | 剪贴板与媒体读取 | API 35 专用模拟器；UID 2000 后台剪贴板、媒体权限、大小限制与 MCP 二进制输出 | `test:android:data` |
+| 双向文件传输 | API 35 专用模拟器，系统目录授权、双向逐字节比对、重名冲突、缩略图解码与暂停 | `test:android:data` |
 | 交付 APK 核验 | 版本与递增 `versionCode`、原证书连续性、非调试标志、无测试夹具/运行配置与远端 SHA-256 摘要 | 发布前本地审计与上传后回下载校验 |
 
 具体提交的 CI 结果见 [GitHub Actions](https://github.com/hsd221/android-phone-bridge/actions)。GitHub Actions 显式配置了 `platform-tools`、`platforms;android-35`、`platforms;android-36` 与 `build-tools;35.0.0`；Bridge 跑在 Ubuntu 与 Windows，模拟器矩阵覆盖 API 35、36 与 36.1（其中 API 35 额外执行冷启动、本地解锁、Shizuku 与剪贴板/媒体专项）。

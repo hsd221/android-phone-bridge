@@ -40,7 +40,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class MainActivity : Activity() {
-    private companion object { const val SCAN_PAIRING = 23 }
+    private companion object {
+        const val SCAN_PAIRING = 23
+        const val PICK_TRANSFER_TREE = 24
+    }
     private lateinit var prefs: BridgePrefs
     private lateinit var ui: BridgeUi
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -62,6 +65,8 @@ class MainActivity : Activity() {
     private lateinit var accessState: TextView
     private lateinit var appSummary: ActionRow
     private lateinit var toolSummary: TextView
+    private lateinit var transferFolder: ActionRow
+    private lateinit var clearTransferFolder: Button
     private var address: Field? = null
     private var code: Field? = null
     private var pairingError: TextView? = null
@@ -207,6 +212,17 @@ class MainActivity : Activity() {
         val apps = ui.section(this, getString(R.string.app_scope), getString(R.string.app_scope_detail))
         appSummary = ui.actionRow(getString(R.string.app_permissions_title), "") { startActivity(Intent(this@MainActivity, AppPermissionsActivity::class.java)) }.apply { id = R.id.manage_app_permissions }
         apps.addView(appSummary)
+        val files = ui.section(this, getString(R.string.transfer_folder), getString(R.string.transfer_folder_detail))
+        transferFolder = ui.actionRow(getString(R.string.select_transfer_folder), "") {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            try { startActivityForResult(intent, PICK_TRANSFER_TREE) }
+            catch (_: android.content.ActivityNotFoundException) { message(getString(R.string.err_transfer_folder)) }
+        }.apply { id = R.id.select_transfer_tree }
+        files.addView(transferFolder)
+        clearTransferFolder = ui.addButton(files, getString(R.string.clear_transfer_folder), ButtonKind.QUIET, R.id.clear_transfer_tree) {
+            saveSettings { prefs.transferTree = null }
+        }
         val tools = ui.section(this, getString(R.string.tools), getString(R.string.tools_detail))
         toolSummary = ui.text("", 13f, true, ui.secondary)
         tools.addView(toolSummary, ui.gap(top = 12, bottom = 4))
@@ -218,6 +234,8 @@ class MainActivity : Activity() {
             Triple("phone_set_clipboard", getString(R.string.tool_set_clipboard), getString(R.string.tool_set_clipboard_detail)),
             Triple("phone_media", getString(R.string.tool_media), getString(R.string.tool_media_detail)),
             Triple("phone_media_read", getString(R.string.tool_media_read), getString(R.string.tool_media_read_detail)),
+            Triple("phone_file_list", getString(R.string.tool_file_list), getString(R.string.tool_file_list_detail)),
+            Triple("phone_file_transfer", getString(R.string.tool_file_transfer), getString(R.string.tool_file_transfer_detail)),
             Triple("phone_location", getString(R.string.tool_location), getString(R.string.tool_location_detail)),
             Triple("phone_ui", getString(R.string.tool_ui), getString(R.string.tool_ui_detail)),
             Triple("phone_screenshot", getString(R.string.tool_screenshot), getString(R.string.tool_screenshot_detail)),
@@ -233,6 +251,7 @@ class MainActivity : Activity() {
         )
         val ids = listOf(
             R.id.tool_device_info, R.id.tool_apps, R.id.tool_notifications, R.id.tool_clipboard, R.id.tool_set_clipboard, R.id.tool_media, R.id.tool_media_read,
+            R.id.tool_file_list, R.id.tool_file_transfer,
             R.id.tool_location, R.id.tool_ui, R.id.tool_screenshot, R.id.tool_open_app,
             R.id.tool_tap, R.id.tool_swipe, R.id.tool_gesture, R.id.tool_input, R.id.tool_back, R.id.tool_key, R.id.tool_unlock, R.id.tool_lock,
         )
@@ -452,6 +471,13 @@ class MainActivity : Activity() {
     @Deprecated("Platform result callback is used with the existing platform Activity base")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PICK_TRANSFER_TREE && resultCode == RESULT_OK) {
+            val uri = data?.data ?: return
+            try { prefs.transferTree = uri }
+            catch (_: SecurityException) { message(getString(R.string.err_transfer_folder)) }
+            catch (_: IllegalStateException) { message(getString(R.string.save_error)) }
+            updateStatus()
+        }
         if (requestCode == SCAN_PAIRING && resultCode == RESULT_OK) {
             data?.getStringExtra(QrScannerActivity.RESULT_QR)?.let(::consumePairingQr)
         }
@@ -545,6 +571,9 @@ class MainActivity : Activity() {
         toolRows.forEach { (tool, row) -> row.bind(tool in policy.tools) }
         legacyToolAliases.forEach { (tool, alias) -> alias.isChecked = tool in policy.tools }
         toolSummary.text = getString(R.string.tool_summary, policy.tools.size, BridgeTools.all.size)
+        val tree = prefs.transferTree
+        transferFolder.bindDetail(tree?.lastPathSegment ?: getString(R.string.transfer_folder_empty))
+        clearTransferFolder.visibility = if (tree == null) View.GONE else View.VISIBLE
         val apps = policy.apps.filterKeys { it != packageName }.values
         val summary = when (policy.appMode) {
             AppMode.ALLOWLIST -> resources.getQuantityString(R.plurals.app_access_summary_count, apps.size, apps.size, apps.count { it.read }, apps.count { it.operate })

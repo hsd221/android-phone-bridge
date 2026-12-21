@@ -1,7 +1,9 @@
 package io.github.hsd221.phonebridge
 
 import android.content.Context
+import android.content.Intent
 import android.annotation.SuppressLint
+import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -39,6 +41,18 @@ class BridgePrefs(private val context: Context) {
     var liveUpdatesEnabled: Boolean
         get() = preferences.getBoolean(LIVE_UPDATES_ENABLED, false)
         set(value) { setFlag(LIVE_UPDATES_ENABLED, value) }
+    var transferTree: Uri?
+        get() = preferences.getString("transferTree", null)?.let(Uri::parse)
+        set(value) {
+            val previous = transferTree
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            if (value != null) context.contentResolver.takePersistableUriPermission(value, flags)
+            check(preferences.edit().putString("transferTree", value?.toString()).commit()) { text(R.string.err_settings_save_failed) }
+            if (previous != null && previous != value) {
+                try { context.contentResolver.releasePersistableUriPermission(previous, flags) }
+                catch (_: SecurityException) { android.util.Log.w("BridgePrefs", "Previous folder grant unavailable") }
+            }
+        }
     var unlockEnabled: Boolean
         get() = preferences.getBoolean("unlockEnabled", false)
         set(value) { setFlag("unlockEnabled", value); if (!value) UnlockDiagnostics.clear() }
