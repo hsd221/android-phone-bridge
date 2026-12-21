@@ -4,6 +4,21 @@
 
 本文件记录 Android Phone Bridge 面向用户的主要版本变更。
 
+## [0.4.1-pre.1] - 2026-12-21
+
+### 新增
+- **共享目录文件传输（新增 2 项 MCP 工具，总数增至 23 项）**：
+  - `phone_file_list`：独立授权，按 `side`（`phone` / `bridge`）分页浏览各自共享目录。
+  - `phone_file_transfer`：独立授权，基于分块 WebSocket 二进制传输在两端共享目录间双向复制（`phone_to_bridge` / `bridge_to_phone`），拒绝覆盖已有文件、不做自动重试且不参与 `phone_batch`。
+- **Bridge 配置与手机端目录选择**：新增可选配置项 `transferDir`、`maxFileBytes`（默认 64 MiB）与 `defaultImageBytes`；手机端 **访问 → 文件传输** 支持选择专用共享文件夹及撤销授权。
+- **图片大小上限与手机端缩略图**：为 `phone_media_read` 图片、`phone_screenshot` 与 `phone_to_bridge` 传输新增 `maxBytes`（内联上限 1 字节–8 MiB；默认媒体读取 1 MiB、截图 6 MiB）、`onOversize: "thumbnail"` 及 `thumbnailMaxDimension`（1–2048 像素，默认 1024），超限时由手机生成符合上限的 JPEG 预览且不改动原文件。
+
+### 调整与优化
+- **兼容性**：使用新文件工具、缩略图选项或截图字节限制需同时更新 Bridge 与手机端 APK；原有配置与配对数据可继续使用。
+
+### 文档
+- 双语 README 新增 Glama MCP 评分徽章，并补充文件传输与图片大小相关文档。
+
 ## [0.4.0] - 2026-12-19
 
 ### 新增

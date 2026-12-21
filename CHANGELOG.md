@@ -4,6 +4,21 @@
 
 All notable user-facing changes to Android Phone Bridge are documented in this file.
 
+## [0.4.1-pre.1] - 2026-12-21
+
+### Added
+- **Shared-folder file transfer (2 new MCP tools, 23 total)**:
+  - `phone_file_list`: Separately authorized paginated listing of a shared folder on either `phone` or `bridge` (`side`, optional relative `path`, `limit`, `offset`).
+  - `phone_file_transfer`: Separately authorized non-overwriting copy in either direction (`phone_to_bridge` / `bridge_to_phone`) over chunked WebSocket frames; excluded from `phone_batch` and automatic retries.
+- **Bridge config & Android folder picker**: Added optional `transferDir`, `maxFileBytes` (64 MiB default), and `defaultImageBytes` in Bridge config, plus **Access → File transfers** folder selection and revoke controls on Android.
+- **Image size limits & phone-side thumbnails**: Added `maxBytes` (1 byte–8 MiB inline; defaults 1 MiB for `phone_media_read`, 6 MiB for `phone_screenshot`), `onOversize: "thumbnail"`, and `thumbnailMaxDimension` (1–2048 px, default 1024) on `phone_media_read` images, `phone_screenshot`, and `phone_to_bridge` transfers to return a JPEG preview within budget while keeping original files unchanged.
+
+### Changed
+- **Compatibility**: Using the new file tools, thumbnail options, or screenshot byte limits requires updating both Bridge and the Android app; existing configuration and pairing data remain compatible.
+
+### Docs
+- Added the Glama MCP server score badge to both READMEs and documented file transfer and image sizing options.
+
 ## [0.4.0] - 2026-12-19
 
 ### Added
