@@ -11,6 +11,7 @@ import { bridgeInfo, failure, isTool, PROTOCOL_VERSION, BRIDGE_VERSION, WS_PAYLO
 import type { Config } from './config.js';
 
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
+const callSchema = z.object({ tool: z.string(), args: z.unknown() }).strict();
 const bearer = (req: IncomingMessage) => req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : '';
 async function body(req: IncomingMessage): Promise<unknown> {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new HttpError(415, 'JSON required');
@@ -76,7 +77,7 @@ export function createBridge(config: Config) {
       return json(res, 200, { online: broker.online, bridge: bridgeInfo(), device: device ? { deviceId: device.deviceId, label: device.label, pairedAt: device.pairedAt } : null });
     }
     if (path === '/api/call' && req.method === 'POST') {
-      const input = z.object({ tool: z.string(), args: z.unknown() }).strict().parse(await body(req));
+      const input = callSchema.parse(await body(req));
       if (!isTool(input.tool)) return json(res, 400, failure('TOOL_NOT_SUPPORTED_BY_BRIDGE', 'This Bridge does not support the requested tool; update and restart the Bridge'));
       const abort = new AbortController();
       res.once('close', () => { if (!res.writableEnded) abort.abort(); });

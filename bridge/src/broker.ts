@@ -22,6 +22,9 @@ export class PhoneBroker {
     this.socket = socket;
     this.deviceId = deviceId;
     this.ready = false;
+    // 校验规则绑定本次连接的设备，每条回执仍须独立验证。
+    const helloSchema = z.object({ type: z.literal('hello'), protocol: z.literal(1), deviceId: z.literal(deviceId) }).passthrough();
+    const receiptSchema = z.object({ type: z.literal('result'), id: z.string().uuid(), deviceId: z.literal(deviceId), result: resultSchema }).strict();
     const helloTimer = setTimeout(() => socket.close(1008, 'Hello required'), 10000);
     socket.on('message', (raw, binary) => {
       try {
@@ -42,14 +45,13 @@ export class PhoneBroker {
           return;
         }
         const message: unknown = JSON.parse(raw.toString());
-        const hello = z.object({ type: z.literal('hello'), protocol: z.literal(1), deviceId: z.literal(deviceId) }).passthrough().safeParse(message);
-        if (hello.success) {
+        if (helloSchema.safeParse(message).success) {
           this.ready = true; clearTimeout(helloTimer);
           socket.send(JSON.stringify({ type: 'ready', protocol: 1, deviceId }));
           return;
         }
         if (!this.ready || socket !== this.socket) return;
-        const parsed = z.object({ type: z.literal('result'), id: z.string().uuid(), deviceId: z.literal(deviceId), result: resultSchema }).strict().parse(message);
+        const parsed = receiptSchema.parse(message);
         const pending = this.pending.get(parsed.id);
         if (!pending || pending.socket !== socket) return;
         this.finish(parsed.id, parsed.result);

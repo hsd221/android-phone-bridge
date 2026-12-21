@@ -86,6 +86,25 @@ test('expired pairing codes and hostile browser origins are refused', async () =
   } finally { await f.close(); }
 });
 
+test('a new WebSocket still checks the paired device and rejects malformed action receipts', { timeout: 10000 }, async () => {
+  const f = await fixture(3000);
+  try {
+    const { token } = await f.pair();
+    for (const invalid of [{ deviceId: randomUUID() }, { extra: true }, { result: { ok: true, extra: true } }]) {
+      const ws = await f.connect(token);
+      const action = f.call('phone_tap', { packageName: 'com.example.app', x: 10, y: 20 });
+      const [raw] = await once(ws, 'message');
+      const { id } = JSON.parse(raw.toString());
+      const closed = once(ws, 'close');
+      ws.send(JSON.stringify({ type: 'result', id, deviceId: f.deviceId, result: { ok: true, data: { accepted: true } }, ...invalid }));
+      assert.equal((await closed)[0], 1008);
+      const reply = await action;
+      assert.equal(reply.ok, false);
+      assert.equal(reply.error.outcomeUnknown, true);
+    }
+  } finally { await f.close(); }
+});
+
 test('real MCP client lists and calls phone tools, including image content', async () => {
   const f = await fixture();
   const client = new Client({ name: 'test-harness', version: '1' });
