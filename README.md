@@ -14,7 +14,7 @@
 [![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](package.json)
 [![License](https://img.shields.io/github/license/hsd221/android-phone-bridge?style=flat-square)](LICENSE)
 [![Glama](https://glama.ai/mcp/servers/hsd221/android-phone-bridge/badges/score.svg)](https://glama.ai/mcp/servers/hsd221/android-phone-bridge)
-[![Emerging in Awesome AI Agents](https://img.shields.io/badge/Emerging_in-Awesome_AI_Agents-0969da)](https://github.com/NipunaRanasinghe/awesome-ai-agents/blob/main/EMERGING.md)
+[![Emerging in Awesome AI Agents](https://img.shields.io/badge/Emerging_in-Awesome_AI_Agents-0969da?style=flat-square)](https://github.com/NipunaRanasinghe/awesome-ai-agents/blob/main/EMERGING.md)
 
 [Demo](#demo) · [Why Android Phone Bridge](#why-android-phone-bridge) · [Pairing & UI](#pairing--ui) · [Architecture](#architecture) · [MCP Tools](#mcp-tools) · [Quick Start](#quick-start) · [Documentation](#documentation)
 

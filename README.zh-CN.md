@@ -14,6 +14,7 @@
 [![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](package.json)
 [![License](https://img.shields.io/github/license/hsd221/android-phone-bridge?style=flat-square)](LICENSE)
 [![Glama](https://glama.ai/mcp/servers/hsd221/android-phone-bridge/badges/score.svg)](https://glama.ai/mcp/servers/hsd221/android-phone-bridge)
+[![Emerging in Awesome AI Agents](https://img.shields.io/badge/Emerging_in-Awesome_AI_Agents-0969da?style=flat-square)](https://github.com/NipunaRanasinghe/awesome-ai-agents/blob/main/EMERGING.md)
 
 [效果演示](#效果演示) · [为什么用它](#为什么用-android-phone-bridge) · [配对与界面](#配对与界面) · [架构与原理](#架构与原理) · [工具能力](#mcp-工具能力) · [快速开始](#快速开始) · [文档导航](#文档导航)
 
