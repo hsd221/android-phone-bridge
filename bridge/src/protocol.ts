@@ -119,7 +119,7 @@ export const batchInputFor = (inputs: Record<SingleTool, z.ZodObject>) => z.obje
     const parsed = schema.safeParse(args);
     if (!parsed.success) {
       const issue = parsed.error.issues[0]!;
-      ctx.addIssue({ code: 'custom', path: ['steps', i, 'args', ...issue.path],
+      ctx.addIssue({ ...issue, path: ['steps', i, 'args', ...issue.path],
         message: issue.code === 'unrecognized_keys' ? 'Unknown argument' : issue.message });
     }
   }
@@ -168,15 +168,17 @@ export const resultSchema = z.discriminatedUnion('ok', [
     step: z.number().int().min(1).max(8).optional(), results: batchResults.shape.results.optional() }).strict() }).strict(),
 ]);
 export type ToolResult = z.infer<typeof resultSchema>;
-export function invalidArguments(error: z.ZodError): ToolResult {
-  const messages = error.issues.slice(0, 3).map(issue => {
+function argumentMessage(error: z.ZodError) {
+  return error.issues.slice(0, 3).map(issue => {
     const field = issue.path.join('.');
     const reason = issue.code === 'unrecognized_keys' ? 'Unknown argument' : issue.message;
     return field ? `${field}: ${reason}` : reason;
-  });
+  }).join('; ');
+}
+export function invalidArguments(error: z.ZodError, message = argumentMessage(error)): ToolResult {
   const [key, index] = error.issues[0]?.path ?? [];
   const step = key === 'steps' && typeof index === 'number' && index < 8 ? { step: index + 1 } : {};
-  return { ok: false, error: { code: 'INVALID_ARGUMENT', message: messages.join('; ').slice(0, 500), ...step } };
+  return { ok: false, error: { code: 'INVALID_ARGUMENT', message: message.slice(0, 500), ...step } };
 }
 export function failure(code: string, message: string, outcomeUnknown = false): ToolResult {
   return { ok: false, error: { code, message, ...(outcomeUnknown ? { outcomeUnknown } : {}) } };

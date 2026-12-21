@@ -153,3 +153,43 @@ test('MCP textOnly preserves distinct labels, repeated rows and truncation witho
     assert.equal(malformed.error.outcomeUnknown, true);
   } finally { await client.close(); await server.close(); }
 });
+
+test('MCP argument errors give short, one-based corrections without exposing values or dispatching', async () => {
+  let calls = 0;
+  const server = createMcpServer(async () => { calls++; return { ok: true, data: {} }; });
+  const client = new Client({ name: 'argument-hints', version: '1' });
+  const [local, remote] = InMemoryTransport.createLinkedPair();
+  try {
+    await server.connect(remote);
+    await client.connect(local);
+    const problem = async (name: string, args: Record<string, unknown>, step?: number) => {
+      const reply = await client.callTool({ name, arguments: args });
+      assert.equal(reply.isError, true);
+      assert(!JSON.stringify(reply).includes('private'));
+      const { error } = JSON.parse((reply.content as { text: string }[])[0]!.text);
+      assert.equal(error.code, 'INVALID_ARGUMENT');
+      assert.equal(error.step, step);
+      assert(!error.outcomeUnknown);
+      assert(!/steps\.\d|pattern|Invalid option/.test(error.message));
+      return error.message as string;
+    };
+    const invalidTool = await problem('phone_batch', { steps: [{ tool: 'phone_status' }, { tool: 'private' }] }, 2);
+    assert.match(invalidTool, /step 2.*tool/i);
+    assert(invalidTool.length < 100);
+    const invalidUri = await problem('phone_media_read', { uri: 'private' });
+    assert.match(invalidUri, /phone_media/);
+    assert.equal(invalidUri.match(/uri:/gi)?.length, 1);
+    const badStep = await problem('phone_batch', { steps: [
+      { tool: 'phone_open_app', args: app }, { tool: 'phone_media_read', args: { uri: 'private' } },
+    ] }, 2);
+    assert.match(badStep, /step 2.*args.uri.*phone_media/i);
+    assert.match(await problem('phone_key', { key: 'private' }), /HOME.*BACK.*ENTER.*TAB/);
+    assert.match(await problem('phone_ui', { maxNodes: 501 }), /maxNodes.*500/);
+    assert.match(await problem('phone_open_app', { packageName: 'private' }), /phone_apps/);
+    assert.match(await problem('phone_input', { ...app, private: 'private' }), /text.*string/);
+    assert.match(await problem('phone_batch', { steps: [{ tool: 'phone_status', args: { private: 'private' } }] }, 1), /argument.*compact/i);
+    assert.match(await problem('phone_unlock', { private: 'private' }), /\{\}/);
+    assert.match(await problem('phone_ui', { private: 'private' }), /textOnly/);
+    assert.equal(calls, 0);
+  } finally { await client.close(); await server.close(); }
+});

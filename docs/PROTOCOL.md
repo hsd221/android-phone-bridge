@@ -331,7 +331,7 @@ Bridge 超时或调用方中断时会发送取消帧：
 | `BRIDGE_ACCESS_DENIED` | Host、Origin 或访问策略被拒（HTTP 403）。 |
 | `BRIDGE_ENDPOINT_NOT_FOUND` | 请求路径不存在（HTTP 404）。 |
 | `BRIDGE_PROTOCOL_ERROR` | 工具返回格式异常；若 `outcomeUnknown: true` 则不要重试。 |
-| `INVALID_ARGUMENT` | 参数类型、范围或组合无效，派发前拒绝。 |
+| `INVALID_ARGUMENT` | 参数类型、范围或组合无效。MCP 预检在派发前拒绝整次调用，最多提示三个字段。批次提示中的步骤与 `error.step` 均从 1 计数。 |
 | `ACTION_UNAVAILABLE` | 当前节点或焦点不支持该动作。 |
 | `TIMEOUT` | 请求超过截止时间未返回。 |
 | `CANCELLED` | 排队期间被显式取消或被暂停/用户事件中断。 |

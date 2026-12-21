@@ -37,7 +37,7 @@ export function createMcpServer(call: Caller) {
     const tool = params.name;
     if (!isTool(tool)) throw new McpError(ErrorCode.InvalidParams, 'Unknown phone tool');
     const input = mcpInputs[tool].safeParse(params.arguments ?? {});
-    if (!input.success) return content(invalidArguments(input.error));
+    if (!input.success) return content(invalidArguments(input.error, argumentHints(input.error, tool, params.arguments)));
     const blocks: CallToolResult['content'] = [];
     if (isBatchInput(input.data)) {
       // textOnly 仅用于投影 MCP 结果，不能透传到严格校验参数的旧版 Bridge 或手机。
@@ -66,6 +66,53 @@ export function createMcpServer(call: Caller) {
       : content(failure('BRIDGE_PROTOCOL_ERROR', 'Invalid binary result'));
   });
   return server;
+}
+
+// 只显示校验规则中的字段名和约束，不回显未知键、文本或 URI。
+function argumentHint(issue: z.ZodError['issues'][number], tool: ToolName, args?: Record<string, unknown>) {
+  const field = issue.path.at(-1);
+  switch (issue.code) {
+    case 'unrecognized_keys': {
+      const [, index] = issue.path;
+      if (tool === 'phone_batch' && typeof index === 'number') {
+        if (field !== 'args') return 'Unknown argument. Use tool, args, delayMs';
+        const step = Array.isArray(args?.steps) ? args.steps[index] : undefined;
+        if (!step || typeof step.tool !== 'string' || !isTool(step.tool)) return 'Unknown argument';
+        tool = step.tool;
+      }
+      const fields = Object.keys(mcpInputs[tool].shape);
+      return fields.length ? `Unknown argument. Use only ${fields.join(', ')}` : 'No arguments allowed. Use {}';
+    }
+    case 'invalid_type': return `expected ${issue.expected}`;
+    case 'invalid_value': return field === 'tool'
+      ? 'use phone_* except batch, files, lock or unlock'
+      : `use ${issue.values.join(' | ')}`;
+    case 'invalid_format':
+      if (field === 'uri') return 'use a URI from phone_media';
+      if (field === 'packageName') return 'use a package from phone_apps';
+      return 'invalid format';
+    case 'too_big':
+    case 'too_small': {
+      const max = issue.code === 'too_big';
+      const bound = max ? issue.maximum : issue.minimum;
+      const op = issue.exact ? '=' : `${max ? '<' : '>'}${issue.inclusive ? '=' : ''}`;
+      const unit = issue.origin === 'array' ? ' items' : issue.origin === 'string' ? ' UTF-16 units' : '';
+      return `${op}${bound}${unit}`;
+    }
+    default: return issue.message;
+  }
+}
+
+function argumentHints(error: z.ZodError, tool: ToolName, args?: Record<string, unknown>) {
+  const hints = new Map<string, string>();
+  for (const issue of error.issues) {
+    const [root, i, ...path] = issue.path;
+    const field = root === 'steps' && typeof i === 'number'
+      ? `step ${i + 1} ${path.join('.')}`.trimEnd() : issue.path.join('.');
+    if (!hints.has(field)) hints.set(field, argumentHint(issue, tool, args));
+    if (hints.size === 3) break;
+  }
+  return Array.from(hints, ([field, hint]) => field ? `${field}: ${hint}` : hint).join('. ');
 }
 
 const uiSnapshot = z.object({

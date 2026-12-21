@@ -332,7 +332,7 @@ Bridge sends explicit cancel frames on timeout or client abort:
 | `BRIDGE_ACCESS_DENIED` | Bridge rejected `Host`, `Origin`, or access policy (HTTP 403). |
 | `BRIDGE_ENDPOINT_NOT_FOUND` | Endpoint path not found (HTTP 404); verify URL and Bridge version. |
 | `BRIDGE_PROTOCOL_ERROR` | Malformed tool result from Bridge/phone; do not replay if `outcomeUnknown: true`. |
-| `INVALID_ARGUMENT` | Invalid argument type, range, or combination; rejected before dispatch. |
+| `INVALID_ARGUMENT` | Invalid input types, ranges or combinations. MCP preflight rejects the entire call before dispatch and identifies up to three fields. Step numbers in the message and `error.step` start at 1. |
 | `ACTION_UNAVAILABLE` | Target node or focus does not support the requested action. |
 | `TIMEOUT` | Request exceeded its deadline waiting for response. |
 | `CANCELLED` | Canceled while queued or interrupted by user action/pause. |
