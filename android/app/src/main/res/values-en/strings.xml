@@ -477,6 +477,7 @@ Go back and reopen this page.</string>
     <string name="err_media_type_unsupported">The media type is unsupported or does not match its image or video collection</string>
     <string name="err_media_unavailable">The media item is currently unavailable</string>
     <string name="err_media_too_large">The media item exceeds this call’s %1$d-byte limit</string>
+    <string name="err_media_too_large_known">Media size %1$d bytes exceeds the %2$d-byte limit</string>
     <string name="err_clipboard_unavailable">The clipboard is empty or Android denied access, so its contents cannot be confirmed. Background reads can use Shizuku enabled and authorized on the phone.</string>
     <string name="err_keyguard_window_unavailable">Could not verify the system lock screen or another window is covering it</string>
     <string name="err_app_local_only">Phone Bridge settings can only be used on the phone</string>

@@ -228,7 +228,7 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
             val (mime, name, size) = metadata
             var thumbnail: Thumbnail? = null
             val bytes = try {
-                if (size != null && size > maxBytes) throw ToolFailure("MEDIA_TOO_LARGE", text(R.string.err_media_too_large, maxBytes))
+                if (size != null && size > maxBytes) throw ToolFailure("MEDIA_TOO_LARGE", text(R.string.err_media_too_large_known, size, maxBytes))
                 resolver.openInputStream(uri)?.use { readMediaBytes(it, maxBytes, ::checkAccess) }
                     ?: throw ToolFailure("MEDIA_UNAVAILABLE", text(R.string.err_media_unavailable))
             } catch (failure: ToolFailure) {

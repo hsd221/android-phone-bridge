@@ -160,7 +160,7 @@ Authorization: Bearer <phone-token>
 - `phone_ui`：读取当前可见窗口的无障碍节点树。保留不可见父容器中的可见子控件，输出 `clickable` 与 `longClickable`，过滤隐藏节点，受节点上限与可见窗口/控件应用授权限制。
 - `phone_screenshot`：截取当前屏幕 PNG，可选择超限时返回 JPEG 缩略图。返回 `base64`、图片与屏幕尺寸，`scaleX`、`scaleY` 按实际输出图计算。
 - `phone_open_app`：启动已授权包名的应用。
-- `phone_tap`：支持 `nodeId`、精确 `target` 或物理坐标 `x,y`（三选一），可选 `durationMs`（50–2000，默认 50）。坐标模式派发定时手势（ADB 路径用同点滑动实现长按）；节点模式在 `durationMs >= 500` 时调用 `ACTION_LONG_CLICK`，否则调用 `ACTION_CLICK`（节点长按由目标应用处理时长，不支持时返回 `ACTION_UNAVAILABLE`）。
+- `phone_tap` 接受 `nodeId`、精确 `target` 或物理坐标 `x,y`，三选一。`durationMs` 允许 50–2000 毫秒，默认 50。坐标模式按指定时长按住，是否触发长按取决于系统和应用。节点模式（含 `target`）在 `durationMs >= 500` 时调用 `ACTION_LONG_CLICK`，否则调用 `ACTION_CLICK`。不支持该动作时返回 `ACTION_UNAVAILABLE`。
 - `phone_swipe`：按屏幕物理坐标两点滑动。
 - `phone_gesture`：必填 `packageName` 与 `path`（2–16 个移动的 `[x,y]` 物理坐标），可选第二指同步轨迹 `secondPath`（起点须与第一指不同）、原地按住 `holdMs`（0–2000，默认 0）与滑动时长 `durationMs`（100–3000，默认 400）。需独立授权与无障碍服务；开始及续接前检查前台、可见窗口与边界，长按后若取消或校验失败仅尝试原地抬起，结果不明时不重试。
 - `phone_input`：向 `nodeId`、`target` 或当前焦点输入文本，不自动提交。
@@ -198,9 +198,20 @@ Authorization: Bearer <phone-token>
 | `phone_media` | 省略目录与集合字段，保留 `uri`、名称、MIME、大小与添加时间。 |
 | `phone_ui` | 缩短快照编号，省略与根相同的包名、空标签、重复描述与默认布尔值（缺省 `enabled` 为 true，其余缺省为 false），`nodeId` 可直接传给点击与输入。 |
 
-`phone_ui` 的 `query` 按文本、描述或完整资源 ID 做不区分大小写子串搜索；`actionableOnly: true` 仅保留已启用且可点击、长按、编辑或滚动的节点。`maxNodes` 限制返回条数，单次遍历最多访问 2000 个节点（每个父节点最多 500 个子节点），截断时设置 `truncated: true`。
+`phone_ui` 的 `query` 按文本、描述或完整资源 ID 做不区分大小写的子串搜索。`actionableOnly: true` 仅保留已启用且可点击、长按、编辑或滚动的节点。每次读屏都会使旧 `nodeId` 失效。
 
-`phone_tap` 与 `phone_input` 的 `target` 区分大小写，要求与文字、描述或完整资源 ID 精确匹配；该模式需同时具备 `phone_ui` 与操作权限及目标应用读写授权，仅匹配预期前台内唯一、已启用、非密码且支持该动作的控件，不回退坐标或焦点。
+完整快照返回 `truncated: false`。不完整时返回 `truncated: true` 和 `truncationReasons` 数组，可同时包含多个原因。旧手机端可能只返回布尔值。
+
+| 原因 | 含义 |
+| --- | --- |
+| `maxNodes` | 已达到返回条数上限且仍有节点待检查。可以增大 `maxNodes`（最高 500）或用 `query`、`actionableOnly` 筛选。 |
+| `traversalLimit` | 已访问和排队的节点共用 2000 个名额，部分子节点无法入队。 |
+| `childLimit` | 单个父节点只检查前 500 个子节点。 |
+| `missingChild` | Android 未返回某个子节点。 |
+
+过滤在节点出队后生效，只能缓解 `maxNodes` 限制。其他情况下，空列表不能证明控件不存在。
+
+`phone_tap` 与 `phone_input` 的 `target` 区分大小写，要求与文字、描述或完整资源 ID 精确匹配。已知目标时可直接操作，无需先调用 `phone_ui`。必须具备 `phone_ui` 与操作工具授权及目标应用读写授权，仅匹配预期前台内唯一、已启用、非密码且支持该动作的控件，不回退坐标或焦点。
 
 长度限制：`query` 与 `target` 为 1–200 非空白字符，`nodeId` 为 1–100，输入与写剪贴板的 `text` 上限 10000，均按 **UTF-16 代码单元**计算（如“𠮷”计 2 单元），两端分别校验。
 
@@ -266,12 +277,13 @@ Authorization: Bearer <phone-token>
   "result": {
     "ok": true,
     "data": {
-      "accepted": true
+      "accepted": true,
+      "path": "accessibility"
     }
   }
 }
 ```
-> `accepted: true` 仅代表系统无障碍服务已派发该动作，界面实际变化需通过 `phone_ui` 或 `phone_screenshot` 确认。
+> `accepted: true` 表示系统已接受动作。需要确认结果时，用 `phone_ui` 或 `phone_screenshot` 核实界面变化。点击、滑动、输入、返回及按键的 `path` 表示实际执行通道，无障碍为 `accessibility`，Shizuku 输入为 `adb`。通过 Shizuku 启动应用时为 `shizuku`。
 
 **失败**：
 ```json
@@ -327,7 +339,7 @@ Bridge 超时或调用方中断时会发送取消帧：
 | `RESULT_TOO_LARGE` | 批量返回数据超过 10 MiB 上限。 |
 | `UI_NOT_FOUND` | 未找到精确目标，或 `waitMs` 等待超时。 |
 | `AMBIGUOUS_TARGET` | 命中多个控件，需读屏后改用 `nodeId`。 |
-| `UI_TRUNCATED` | 遍历达到节点上限导致无法验证唯一性，请改用 `nodeId`。 |
+| `UI_TRUNCATED` | 遍历不完整，无法验证唯一性。请读屏后选用当前 `nodeId`。 |
 | `STALE_NODE` | 界面变化导致 `nodeId` 失效。 |
 | `PERMISSION_REQUIRED` | 缺少所需的 Android 运行时权限（如定位权限）。 |
 | `BACKGROUND_LOCATION_REQUIRED` | 缺少“始终允许”后台定位权限。 |
@@ -335,7 +347,7 @@ Bridge 超时或调用方中断时会发送取消帧：
 | `MEDIA_PERMISSION_REQUIRED` | 缺少或已撤销对应图片/视频系统读取权限。 |
 | `MEDIA_NOT_FOUND` | 规范 URI 所指的媒体条目不存在或已删除。 |
 | `MEDIA_TYPE_UNSUPPORTED` | 媒体 MIME 无效，或与图片/视频集合不匹配。 |
-| `MEDIA_TOO_LARGE` | 文件声明或流式大小超出 `maxBytes` 限制。 |
+| `MEDIA_TOO_LARGE` | 已知大小时消息包含媒体声明的字节数和本次上限。流式读取超限时仅报告上限。 |
 | `FILE_TRANSFER_DISABLED` | 请先配置 Bridge 专用收发目录 `transferDir`。 |
 | `FILE_FOLDER_REQUIRED` | 手机未选择可读写文件夹或已失去授权。 |
 | `FILE_NOT_FOUND` / `FILE_EXISTS` | 请检查源文件、父目录或改用未占用的目标文件名。 |

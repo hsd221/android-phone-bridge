@@ -174,6 +174,45 @@ class ToolQueriesTest {
         assertEquals("CAPABILITY_DENIED", assertThrows(ToolFailure::class.java) { start() }.code)
     }
 
+    @Test fun uiLimitCountsOnlyMatchesAndOnlyReportsUnfinishedWork() {
+        val seen = mutableListOf<List<Int>>()
+        fun read(maxNodes: Int) = traverseUi(0, maxNodes, { if (it == 0) 2 else 0 }, { _, i -> i + 1 }) { node, path ->
+            seen.add(path)
+            node != 0
+        }
+        assertTrue(read(2).isEmpty())
+        assertEquals(listOf(emptyList(), listOf(0), listOf(1)), seen)
+        seen.clear()
+        assertEquals(setOf("maxNodes"), read(1))
+        assertEquals(listOf(emptyList(), listOf(0)), seen)
+    }
+
+    @Test fun uiTraversalDistinguishesBudgetFromMissingAndExcessChildren() {
+        fun read(last: Int, missing: Boolean = false, stopEarly: Boolean = false): Set<String> {
+            var visited = 0
+            val reasons = traverseUi(0, 1, { node ->
+                when (node) { 0 -> 4; in 1..3 -> 500; 4 -> last; else -> 0 }
+            }, { node, i ->
+                when { node == 0 -> i + 1; missing && node == 4 && i < 2 -> null; else -> 5 }
+            }) { node, _ ->
+                visited++
+                stopEarly && node == 4
+            }
+            assertTrue(visited <= 2000)
+            if (!stopEarly && !missing && last >= 495) assertEquals(2000, visited)
+            return reasons
+        }
+        assertTrue(read(495).isEmpty())
+        assertEquals(setOf("traversalLimit"), read(496))
+        assertEquals(setOf("missingChild"), read(495, missing = true))
+        assertEquals(setOf("childLimit", "traversalLimit", "missingChild", "maxNodes"),
+            read(501, missing = true, stopEarly = true))
+        var children = 0
+        val reasons = traverseUi(0, 1, { if (it == 0) 501 else 0 }, { _, _ -> ++children }) { _, _ -> false }
+        assertEquals(500, children)
+        assertEquals(setOf("childLimit"), reasons)
+    }
+
     private fun snapshot(size: Int, truncated: Boolean = false) = JSONObject().put("truncated", truncated)
         .put("nodes", JSONArray(List(size) { node() }))
 

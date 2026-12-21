@@ -129,7 +129,9 @@ class MediaReadTest {
             verify(image, png, "image")
             verify(image, png, "image", png.size)
             verifyThumbnail()
-            session.denied("MEDIA_TOO_LARGE", "phone_media_read", args(image, png.size - 1))
+            val error = session.denied("MEDIA_TOO_LARGE", "phone_media_read", args(image, png.size - 1))
+            assertTrue(error.getString("message").contains(png.size.toString()))
+            assertTrue(error.getString("message").contains((png.size - 1).toString()))
             session.denied("MEDIA_NOT_FOUND", "phone_media_read", args(Uri.parse("content://media/external/images/media/${Long.MAX_VALUE}")))
             if (Build.VERSION.SDK_INT >= 33) {
                 session.denied("MEDIA_PERMISSION_REQUIRED", "phone_media_read", args(video))

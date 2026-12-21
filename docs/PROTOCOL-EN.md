@@ -161,7 +161,7 @@ The protocol currently exposes 23 tools (authoritative Zod schemas live in `brid
 - `phone_ui`: Traverses visible windows' accessibility hierarchy. Keeps visible descendants inside `!isVisibleToUser` parents, exposes `clickable` and `longClickable`, omits hidden leaves, respects node/visit caps, and validates app access on windows and controls.
 - `phone_screenshot`: Captures a PNG or optional JPEG preview. Returns `base64`, image and display dimensions, `scaleX` and `scaleY` for the returned image.
 - `phone_open_app`: Launches an authorized app by package name.
-- `phone_tap`: Accepts `nodeId`, exact `target`, or physical `x,y` (mutually exclusive), with optional `durationMs` (`50`–`2000`, default `50`). Coordinate mode dispatches a timed gesture (ADB uses an in-place swipe); node mode invokes `ACTION_LONG_CLICK` when `durationMs >= 500` and `ACTION_CLICK` otherwise.
+- `phone_tap` accepts exactly one of `nodeId`, exact `target`, or physical `x,y`. Optional `durationMs` (50–2000 ms, default 50) sets how long to hold the coordinates. The system and app determine what counts as a long press. For nodes (including `target`), durations of 500 ms or more request `ACTION_LONG_CLICK`, shorter durations request `ACTION_CLICK`. Unsupported actions return `ACTION_UNAVAILABLE`.
 - `phone_swipe`: Linear swipe between physical screen coordinates.
 - `phone_gesture`: Requires `packageName` and `path` (2–16 `[x,y]` physical pixel points that move), optional `secondPath` (distinct start point), `holdMs` (`0`–`2000`, default `0`), and `durationMs` (`100`–`3000`, default `400`). Requires its own tool grant and Accessibility; checks foreground, visible windows, and bounds before starting and continuing; on interruption after `holdMs`, lifts active pointers in place. Do not replay when outcome is unknown.
 - `phone_input`: Sets text on `nodeId`, `target`, or current focus without auto-submitting.
@@ -199,9 +199,20 @@ Omitting `compact` preserves full responses. Setting `compact: true` trims paylo
 | `phone_media` | Omits bucket/collection fields; keeps `uri`, name, MIME, size, and added time. |
 | `phone_ui` | Shorter snapshot IDs; omits package names matching root, empty labels, duplicate descriptions, and default booleans (`enabled` omitted = true, others omitted = false). `nodeId` works directly in tap/input. |
 
-`phone_ui` `query` matches text, description, or full view ID (case-insensitive substring). `actionableOnly: true` filters to enabled clickable, long-clickable, editable, or scrollable controls. `maxNodes` caps returned matches while traversal visits up to 2,000 nodes (500 children per parent); sets `truncated: true` when incomplete. Any new read invalidates prior `nodeId`s.
+`phone_ui` matches `query` against text, description, or full view ID (case-insensitive substring). `actionableOnly: true` selects enabled clickable, long-clickable, editable, or scrollable controls. Any new UI read invalidates prior `nodeId`s.
 
-`phone_tap` and `phone_input` `target` is case-sensitive and must match control text, description, or full view ID exactly. Requires both `phone_ui` and operation grants as well as app read+operate permissions, matching only a unique, enabled, non-password control supporting that action in the expected foreground app without falling back to coordinates or focus.
+Complete snapshots return `truncated: false`. Incomplete snapshots return `truncated: true` and a `truncationReasons` array with one or more of the following values. Older phones may return only the boolean.
+
+| Reason | Meaning |
+| --- | --- |
+| `maxNodes` | The result limit was reached with nodes still queued. Increase `maxNodes` (up to 500) or filter with `query` or `actionableOnly`. |
+| `traversalLimit` | Visited and queued nodes share a 2,000-node budget. Some children could not be queued. |
+| `childLimit` | Only the first 500 children of a parent were checked. |
+| `missingChild` | Android did not return a child node. |
+
+Filtering happens after dequeue and only helps with `maxNodes`. When traversal is incomplete, an empty result does not establish that a control is absent.
+
+For `phone_tap` and `phone_input`, a known `target` works without a prior UI read. It requires a `phone_ui` grant, the action's grant, and app read and operation permissions. The target must exactly match the text, description, or full view ID (case-sensitive) of one enabled, non-password control supporting the action in the expected foreground app. There is no fallback to coordinates or focus.
 
 `query` and `target` allow 1–200 non-blank characters; `nodeId` allows 1–100; `text` in `phone_input` and `phone_set_clipboard` allows up to 10,000—all measured in **UTF-16 code units** (e.g., `"𠮷"` counts as 2) and validated on both Bridge and phone.
 
@@ -267,12 +278,13 @@ Full `phone_status` includes `batch: { maxSteps, parallelReads }` and `bridge: {
   "result": {
     "ok": true,
     "data": {
-      "accepted": true
+      "accepted": true,
+      "path": "accessibility"
     }
   }
 }
 ```
-> **Note**: `accepted: true` confirms the system accepted the gesture/action dispatch; agents should re-read UI (`phone_ui` or `phone_screenshot`) to verify app-level outcome.
+> `accepted: true` confirms the system accepted the action. Use `phone_ui` or `phone_screenshot` to verify the app-level outcome when needed. For taps, swipes, input, back and keys, `path` identifies the execution channel (`accessibility` or `adb` for Shizuku input). Apps launched through Shizuku report `shizuku`.
 
 **Failure**:
 ```json
@@ -328,7 +340,7 @@ Bridge sends explicit cancel frames on timeout or client abort:
 | `RESULT_TOO_LARGE` | Batch serialized result exceeded 10 MiB budget. |
 | `UI_NOT_FOUND` | Exact `target` missing or `waitMs` timed out without a match. |
 | `AMBIGUOUS_TARGET` | Multiple controls matched `target`; inspect `phone_ui` and use `nodeId`. |
-| `UI_TRUNCATED` | Traversal cap prevented uniqueness verification; inspect `phone_ui` and use `nodeId`. |
+| `UI_TRUNCATED` | Incomplete traversal prevented uniqueness verification. Inspect `phone_ui` and use a fresh `nodeId`. |
 | `STALE_NODE` | `nodeId` is no longer valid because the UI snapshot changed. |
 | `PERMISSION_REQUIRED` | Missing required Android runtime permission (e.g., location). |
 | `BACKGROUND_LOCATION_REQUIRED` | Missing "Allow all the time" background location grant. |
@@ -336,7 +348,7 @@ Bridge sends explicit cancel frames on timeout or client abort:
 | `MEDIA_PERMISSION_REQUIRED` | Missing or revoked Android image/video media permission. |
 | `MEDIA_NOT_FOUND` | Media URI does not exist or was deleted. |
 | `MEDIA_TYPE_UNSUPPORTED` | Invalid MIME type or collection mismatch (`images` vs `video`). |
-| `MEDIA_TOO_LARGE` | Declared or streamed size exceeds `maxBytes`; no partial data returned. |
+| `MEDIA_TOO_LARGE` | The message gives the declared size and byte limit when metadata exceeds the limit. A streaming overflow reports only the limit. |
 | `FILE_TRANSFER_DISABLED` | Configure a dedicated Bridge `transferDir`. |
 | `FILE_FOLDER_REQUIRED` | Choose a writable folder on the phone or renew its grant. |
 | `FILE_NOT_FOUND` / `FILE_EXISTS` | Check the source and parents or choose an unused destination. |

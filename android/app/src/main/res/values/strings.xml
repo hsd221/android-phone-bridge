@@ -462,6 +462,7 @@
     <string name="err_media_type_unsupported">媒体类型不受支持或与图片、视频集合不符</string>
     <string name="err_media_unavailable">媒体暂不可读取</string>
     <string name="err_media_too_large">媒体超过本次 %1$d 字节的读取上限</string>
+    <string name="err_media_too_large_known">媒体大小为 %1$d 字节，超过本次读取上限 %2$d 字节</string>
     <string name="err_clipboard_unavailable">剪贴板为空或系统未允许读取，无法确认内容。后台读取可在手机上启用并授权 Shizuku。</string>
     <string name="err_keyguard_window_unavailable">无法确认系统锁屏或存在覆盖窗口</string>
     <string name="err_app_local_only">手机工具桥设置仅允许用户在本机操作</string>

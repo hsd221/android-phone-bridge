@@ -61,6 +61,36 @@ internal class UiReadPolicy(private val load: () -> AccessPolicy) {
     }
 }
 
+/** 广度优先遍历。过滤只影响返回条数，已入队的节点也占遍历预算。 */
+internal inline fun <T : Any> traverseUi(
+    root: T,
+    maxNodes: Int,
+    childCount: (T) -> Int,
+    childAt: (T, Int) -> T?,
+    visit: (T, List<Int>) -> Boolean,
+): Set<String> {
+    val reasons = linkedSetOf<String>()
+    val queue = ArrayDeque<Pair<T, List<Int>>>()
+    queue.add(root to emptyList())
+    var visited = 0
+    var matches = 0
+    while (queue.isNotEmpty() && matches < maxNodes) {
+        val (node, path) = queue.removeFirst()
+        visited++
+        val count = childCount(node)
+        val remaining = 2000 - visited - queue.size
+        if (count > 500) reasons.add("childLimit")
+        if (minOf(count, 500) > remaining) reasons.add("traversalLimit")
+        for (index in 0 until minOf(count, 500, remaining)) {
+            val child = childAt(node, index)
+            if (child == null) reasons.add("missingChild") else queue.add(child to (path + index))
+        }
+        if (visit(node, path)) matches++
+    }
+    if (queue.isNotEmpty()) reasons.add("maxNodes")
+    return reasons
+}
+
 /** 精确定位和模糊读屏共用遍历与授权检查。只在唯一、完整的精确匹配上执行动作。 */
 internal class UiQuery(val args: JSONObject, tool: String = "phone_ui") {
     val target = args.opt("target") as? String

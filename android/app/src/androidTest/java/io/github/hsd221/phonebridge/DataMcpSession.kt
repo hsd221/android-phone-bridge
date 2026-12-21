@@ -78,9 +78,10 @@ internal class DataMcpSession {
     fun ok(tool: String, args: JSONObject = JSONObject()): JSONObject {
         val value = metadata(call(tool, args)); assertTrue(value.toString(), value.getBoolean("ok")); return value.getJSONObject("data")
     }
-    fun denied(code: String, tool: String, args: JSONObject = JSONObject()) {
+    fun denied(code: String, tool: String, args: JSONObject = JSONObject()): JSONObject {
         val value = metadata(call(tool, args)); assertFalse(value.toString(), value.getBoolean("ok"))
         assertEquals(value.toString(), code, value.getJSONObject("error").getString("code"))
         assertFalse(value.getJSONObject("error").optBoolean("outcomeUnknown"))
+        return value.getJSONObject("error")
     }
 }

@@ -181,7 +181,10 @@ class DeviceSmokeTest {
         repeat(8) {
             val target = node(awaitUi(), key, value)
             val result = mcp(tool, JSONObject(args.toString()).put("nodeId", target.getString("nodeId")))
-            if (result.optBoolean("ok")) return
+            if (result.optBoolean("ok")) {
+                assertAccessibilityAction(result.getJSONObject("data"))
+                return
+            }
             val error = result.getJSONObject("error")
             // Only a confirmed pre-dispatch stale-node refusal permits a newly observed action.
             assertEquals(result.toString(), "STALE_NODE", error.getString("code"))
@@ -189,6 +192,10 @@ class DeviceSmokeTest {
             Thread.sleep(300)
         }
         fail("UI never stabilized for $tool")
+    }
+    private fun assertAccessibilityAction(data: JSONObject) {
+        assertTrue(data.getBoolean("accepted"))
+        assertEquals("accessibility", data.getString("path"))
     }
     private fun shell(command: String): String = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES).executeShellCommand(command)
         .use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes().toString(Charsets.UTF_8) }
@@ -266,6 +273,11 @@ class DeviceSmokeTest {
             assertTrue(initialStatus.toString(), initialStatus.getJSONObject("permissions").getBoolean("accessibility"))
             assertEquals("accessibility", ok("phone_open_app", app()).getString("path"))
             var ui = awaitUi()
+            assertFalse(ui.getBoolean("truncated"))
+            assertFalse(ui.has("truncationReasons"))
+            val limited = ok("phone_ui", JSONObject().put("maxNodes", 1))
+            assertTrue(limited.getBoolean("truncated"))
+            assertEquals("maxNodes", limited.getJSONArray("truncationReasons").getString(0))
             actOnFreshNode("phone_input", "description", "测试输入框", app().put("text", "bridge smoke"))
             ui = awaitUi("bridge smoke")
             val button = node(ui, "text", "确认测试")
@@ -290,11 +302,12 @@ class DeviceSmokeTest {
                 assertEquals(actual.toDouble() / preview.getInt("display" + axis.first), preview.getDouble("scale" + axis.second), 1e-8)
             }
             val bounds = button.getJSONArray("bounds")
-            ok("phone_tap", app().put("x", (bounds.getInt(0) + bounds.getInt(2)) / 2).put("y", (bounds.getInt(1) + bounds.getInt(3)) / 2))
+            assertAccessibilityAction(ok("phone_tap", app().put("x", (bounds.getInt(0) + bounds.getInt(2)) / 2)
+                .put("y", (bounds.getInt(1) + bounds.getInt(3)) / 2)))
             val display = context.resources.displayMetrics
             fun swipe() = app().put("fromX", display.widthPixels / 2).put("toX", display.widthPixels / 2)
                 .put("fromY", display.heightPixels * 3 / 4).put("toY", display.heightPixels / 3).put("durationMs", 400)
-            ok("phone_swipe", swipe())
+            assertAccessibilityAction(ok("phone_swipe", swipe()))
             awaitUi()
             ok("phone_location", JSONObject().put("timeoutMs", 20000))
             denied("APP_DENIED", "phone_open_app", JSONObject().put("packageName", "com.android.settings"))
@@ -358,7 +371,7 @@ class DeviceSmokeTest {
             awaitConnection("Phone did not reconnect after an explicit reconnect")
             ok("phone_open_app", app()); awaitUi()
             note("Smoke navigation before BACK: active=${backWindowState().first}, ime=${backWindowState().second}")
-            ok("phone_back", app())
+            assertAccessibilityAction(ok("phone_back", app()))
             // GLOBAL_ACTION_BACK is only accepted at return. Observe its completion
             // before starting MainActivity, so the pending BACK cannot close that new screen.
             awaitHomeAfterAcceptedBack()

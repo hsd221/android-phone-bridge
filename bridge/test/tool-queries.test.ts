@@ -78,6 +78,13 @@ test('MCP advertises focused reads and validates exclusive targets before callin
       assert.equal(tool.annotations?.destructiveHint, !tool.annotations?.readOnlyHint);
     }
     assert.deepEqual(tools.find(item => item.name === 'phone_tap')?.inputSchema.required, ['packageName']);
+    const description = (name: string) => tools.find(item => item.name === name)!.description!;
+    assert.match(description('phone_tap'), /phone_ui grant/);
+    assert.match(description('phone_tap'), /x\+y.*durationMs/);
+    assert.match(description('phone_tap'), /500/);
+    for (const name of ['phone_file_transfer', 'phone_screenshot', 'phone_media_read']) {
+      assert.match(description(name), /onOversize=thumbnail.*thumbnailMaxDimension.*1024/);
+    }
     const args = { ...app, target: 'Continue', waitMs: 800 };
     const refusal = await client.callTool({ name: 'phone_tap', arguments: { ...args, nodeId: 'old' } });
     assert.equal(refusal.isError, true);
