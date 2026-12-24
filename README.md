@@ -4,19 +4,17 @@
 
 # Android Phone Bridge
 
-**Self-hosted MCP (Model Context Protocol) bridge that exposes Android 11+ screen context and UI actions to external AI agents — without root**
+**Let Claude Code, Cursor, or your own LLM see and control Android 11+ over Wi-Fi or 4G/5G — no root, no cloud relay, only the apps and tools you approve**
 
 **English** | [简体中文](README.zh-CN.md)
 
-[![Release](https://img.shields.io/github/v/release/hsd221/android-phone-bridge?style=flat-square&label=Release)](https://github.com/hsd221/android-phone-bridge/releases)
+[![Release](https://img.shields.io/github/v/release/hsd221/android-phone-bridge?style=flat-square&label=Release)](https://github.com/hsd221/android-phone-bridge/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/hsd221/android-phone-bridge/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/hsd221/android-phone-bridge/actions)
-[![Android](https://img.shields.io/badge/Android-11%2B%20(API%2030%2B)-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/hsd221/android-phone-bridge/releases)
-[![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](package.json)
+[![Android](https://img.shields.io/badge/Android-11%2B%20(API%2030%2B)-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/hsd221/android-phone-bridge/releases/latest)
 [![License](https://img.shields.io/github/license/hsd221/android-phone-bridge?style=flat-square)](LICENSE)
 [![Glama](https://glama.ai/mcp/servers/hsd221/android-phone-bridge/badges/score.svg)](https://glama.ai/mcp/servers/hsd221/android-phone-bridge)
-[![Emerging in Awesome AI Agents](https://img.shields.io/badge/Emerging_in-Awesome_AI_Agents-0969da?style=flat-square)](https://github.com/NipunaRanasinghe/awesome-ai-agents/blob/main/EMERGING.md)
 
-[Demo](#demo) · [Why Android Phone Bridge](#why-android-phone-bridge) · [Pairing & UI](#pairing--ui) · [Architecture](#architecture) · [MCP Tools](#mcp-tools) · [Quick Start](#quick-start) · [Documentation](#documentation)
+[**Download APK**](https://github.com/hsd221/android-phone-bridge/releases/latest) · [**Quick Start**](#quick-start) · [Demo](#demo) · [Benchmarks](#benchmarks) · [Pairing & UI](#pairing--ui) · [Architecture](#architecture) · [MCP Tools](#mcp-tools) · [Documentation](#documentation)
 
 </div>
 
@@ -24,13 +22,14 @@
 
 ## Demo
 
-> [!TIP]
-> The phone connects **outbound** to the Bridge over WebSocket—no inbound ports or NAT tunneling on the device. All tools and apps start **denied by default**, with per-app grants and instant notification pauses.
-
 <div align="center">
   <img src="docs/assets/demo-workflow.gif" alt="AI Agent controlling an Android phone via MCP" width="780" />
   <p><sub>▲ Live capture: AI Agent calls MCP tools over Streamable HTTP to open the demo app, read the UI tree, type text, tap confirm, scroll, and capture a screenshot</sub></p>
+  <p><a href="https://youtu.be/FHZXrN0F3z4"><b>▶ Watch the full promo video on YouTube</b></a></p>
 </div>
+
+> [!TIP]
+> The phone connects **outbound** to the Bridge over WebSocket—no inbound ports or NAT tunneling on the device. Aside from basic status checks, all apps and tools stay off until you approve them, and the notification shade lets you see what the AI is doing and pause operations or all access with one tap.
 
 ---
 
@@ -43,9 +42,94 @@ With Android Phone Bridge running, you can simply tell your desktop agent to che
 | | ADB-based MCP | Vision-only Agents | Built-in Phone AI | Android Phone Bridge |
 | :--- | :--- | :--- | :--- | :--- |
 | **Connectivity** | USB cable, same LAN, or extra tunneling | Often tied to local ADB or host relay | Vendor cloud only | **Outbound WSS over 4G/5G or Wi-Fi**—no open phone ports |
-| **Token Cost & Speed** | Ad-hoc scripts or raw dumps | Full screenshot per step | Closed pipeline | **Accessibility tree + `compact` + 8-step `phone_batch`**; screenshots only on demand |
+| **Token Cost & Speed** | Ad-hoc scripts or raw dumps | Full screenshot per step | Closed pipeline | **Accessibility tree + `compact` + 8-step `phone_batch`**; lowest time, tokens, and cost in the [75-task benchmark](#benchmarks) |
 | **Privacy & Models** | Depends on wrapper scripts | Screenshots sent to cloud VLMs | Tied to vendor cloud and models | **Self-hosted & local-LLM friendly**; Bridge persists no screens or input |
-| **Access Control** | Full device debug privileges once enabled | Minimal per-app isolation | Fixed by vendor | **Default-deny, Allowlist/Blocklist read-operate split, `FLAG_SECURE`, instant shade pause** |
+| **Access Control** | Full device debug privileges once enabled | Minimal per-app isolation | Fixed by vendor | **Opt-in per-app & per-tool grants, Allowlist/Blocklist read-operate split, password field protection, live notification status & one-tap pause** |
+
+### Benchmarks
+
+Across **75 fully paired tasks** (AndroidWorld `seed=30`: 45 + AndroidLab: 30; 300 runs) comparing **Android Phone Bridge `v0.4.1`** against ADB, `mobile-mcp` `v1.0.23`, and `arc-mcp` `v1.14.0`:
+
+- **Combined (75)**: **`71.2s`** time (lowest) · **`329,425`** tokens (lowest) · **`$0.3939`** cost (lowest) · `48.0%` (36/75) success *(vs. ADB 41.3%, `mobile-mcp` 50.7%, `arc-mcp` 52.0%)*
+- **AndroidLab (30)**: **`56.7%`** (17/30, **#1**) success · `68.2s` time · **`265,132`** tokens
+- **AndroidWorld (45)**: `42.2%` (19/45) success · **`71.3s`** time · **`347,804`** tokens
+
+<div align="center">
+  <img src="docs/assets/Benchmark-MCP-EN.png" alt="75-task paired benchmark comparing Android Phone Bridge v0.4.1, ADB, mobile-mcp v1.0.23, and arc-mcp v1.14.0" width="780" />
+  <p><sub>▲ Setup: <code>deepseek-flash</code> / <code>dsh 0.3.0-rc.3</code>, max 30 steps / 420s, <code>arc-mcp</code> fair UI subset; DeepSeek off-peak pricing ($0.003 hit / $0.15 miss / $0.60 output per 1M tokens). Higher is better for success; lower otherwise.</sub></p>
+</div>
+
+---
+
+## Quick Start
+
+### 1. Start the Bridge and generate a pairing code
+
+**Docker Compose (prebuilt GHCR image, always-on HTTPS deployment)**:
+
+```sh
+git clone https://github.com/hsd221/android-phone-bridge.git && cd android-phone-bridge
+cp .env.example .env
+# Edit .env: set BRIDGE_PUBLIC_URL to an HTTPS origin reachable from your phone,
+# and set PHONE_BRIDGE_IMAGE=ghcr.io/hsd221/android-phone-bridge:latest
+docker compose pull && docker compose up -d --no-build
+docker compose exec bridge node /app/dist/cli.js pair
+```
+
+**Standalone executable (fastest local Wi-Fi trial — no Docker, Node.js, or domain needed)**:
+
+Download `phone-bridge-<version>-linux-x64`, `linux-arm64`, or `windows-x64.exe` from [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases/latest) and verify it against the SHA-256 digest shown on the release page. On Linux, run `chmod +x` on the downloaded file first:
+
+```sh
+./phone-bridge init --config bridge.config.json --public-url http://<LAN_IP>:8787 --host 0.0.0.0 --allow-insecure-lan
+./phone-bridge serve --config bridge.config.json
+# In a second terminal
+./phone-bridge pair --config bridge.config.json
+```
+
+<details>
+<summary>Other options: local Docker build / Node.js 22+ source</summary>
+
+- **Local Docker source build**: After editing `BRIDGE_PUBLIC_URL` in `.env`, run `docker compose up -d --build`.
+- **Node.js 22+ source** (`npm ci && npm run build`):
+  ```sh
+  node dist/cli.js init --config bridge.config.json --public-url https://phone-bridge.example.com
+  node dist/cli.js serve --config bridge.config.json
+  # Generate QR code and one-time pairing code in a second terminal
+  node dist/cli.js pair --config bridge.config.json
+  ```
+- See the [Deployment Guide](docs/DEPLOYMENT-EN.md) for Caddy / native TLS reverse proxy setup, systemd, offline container archives, and LAN Docker configuration.
+
+</details>
+
+### 2. Install the APK and pair your phone
+
+1. Download `phone-bridge-<version>.apk` from [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases/latest), verify the SHA-256 digest shown on the release page, and install on Android 11+.
+   > **Upgrading from pre-v0.4.0?** Uninstall the old APK first due to the signing-key change (`v0.4.0` → `v0.4.1` updates in place).
+2. Open the **Connection** tab and tap **Scan to pair**, or enter the Bridge URL and one-time code manually. If connecting over plain local Wi-Fi HTTP, turn on **Allow local HTTP connection** first.
+3. Open **Settings** and **Access** to enable Accessibility, background exemptions, desired tool toggles, and target app permissions. Start with a single app like Calculator when testing.
+
+> [!NOTE]
+> On Android 13+ or vendor ROMs, sideloaded APKs often have Accessibility greyed out as *Restricted settings*. Open system **App info → ⋮ → Allow restricted settings** first, then return to enable Accessibility and disable battery restrictions.
+
+### 3. Connect your MCP client
+
+Read `harnessToken` from `bridge.config.json`. With Docker Compose, print it via `docker compose exec bridge cat /data/bridge.config.json`.
+
+```json
+{
+  "mcpServers": {
+    "phone": {
+      "url": "https://phone-bridge.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer <harnessToken>"
+      }
+    }
+  }
+}
+```
+
+> Streamable HTTP works directly in clients such as Cursor, Claude Code, and VS Code; replace the URL with `http://<LAN_IP>:8787/mcp` for local Wi-Fi testing. Local `stdio`-only clients such as Claude Desktop can use `phone-bridge mcp --config ...`, `node /path/to/dist/cli.js mcp --config ...`, or `docker compose exec -T bridge node /app/dist/cli.js mcp`. See the [Deployment Guide](docs/DEPLOYMENT-EN.md).
 
 ---
 
@@ -121,7 +205,7 @@ flowchart LR
 
 - **Phone as eyes & hands only**: Planning and reasoning stay in the host Agent Harness; the mobile app stays lightweight and supports human-in-the-loop co-use.
 - **Non-root baseline with optional Shizuku**: Core perception and input rely on Android Accessibility and standard permissions. Authorizing non-root **Shizuku (shell UID 2000)** enhances app launching, local unlock, coordinate/key input, and unlocked background clipboard reads—with **no generic shell tool exposed**.
-- **Sensitive-window & anti-replay guards**: Blocks remote access to Phone Bridge's own UI, lock screens, password keyboards, and unauthorized windows; keeps screens, screenshots, location, and typed text off Bridge logs/disk; and does not replay side-effect operations after disconnects.
+- **Sensitive-window & anti-replay guards**: Blocks remote access to Phone Bridge's own UI, lock screens, and unauthorized windows (including IMEs); redacts password fields and blocks input into them; keeps screens, screenshots, location, and typed text off Bridge logs/disk; and does not replay side-effect operations after disconnects.
 
 ---
 
@@ -131,7 +215,7 @@ Exposes **23 MCP tools** covering device perception, UI interaction, file transf
 
 - **Status & Sensing (10)**: `phone_status` · `phone_device_info` · `phone_apps` · `phone_ui` · `phone_screenshot` · `phone_notifications` · `phone_clipboard` · `phone_media` · `phone_media_read` · `phone_location`
 - **Actions & Control (10)**: `phone_open_app` · `phone_tap` · `phone_swipe` · `phone_gesture` · `phone_input` · `phone_back` · `phone_key` · `phone_set_clipboard` · `phone_lock` · `phone_unlock`
-- **Files (2)** include `phone_file_list` and `phone_file_transfer`
+- **Files (2)**: `phone_file_list` · `phone_file_transfer`
 - **Batching (1)**: `phone_batch` (1–8 sequential steps or parallel distinct reads per request)
 
 <details>
@@ -148,7 +232,7 @@ Exposes **23 MCP tools** covering device perception, UI interaction, file transf
 | | `phone_clipboard` | Read clipboard text while unlocked (background reads supported via authorized non-root Shizuku) |
 | | `phone_media` | List shared image/video metadata |
 | | `phone_media_read` | Read a `phone_media` URI with a custom byte budget and optional thumbnails for oversized images |
-| | `phone_location` | Read current coordinates and accuracy (requires "Allow all the time" background location) |
+| | `phone_location` | Read current coordinates and accuracy (background reads require "Allow all the time" location) |
 | **Actions & Control** | `phone_open_app` | Launch an authorized app by package name |
 | | `phone_tap` | Tap or long-press (50–2000 ms) by `nodeId`, unique exact `target`, or physical `x,y` |
 | | `phone_swipe` | Two-point swipe in physical screen coordinates |
@@ -177,80 +261,12 @@ Set `maxBytes` per call. Add `"onOversize": "thumbnail"` to have the phone send 
 
 ---
 
-## Quick Start
-
-### 1. Start the Bridge and generate a pairing code
-
-**Docker Compose (always-on HTTPS deployment)**:
-
-```sh
-cp .env.example .env    # Set BRIDGE_PUBLIC_URL to an HTTPS origin reachable from your phone
-docker compose up -d --build
-docker compose exec bridge node /app/dist/cli.js pair
-```
-
-**Standalone executable (quick local Wi-Fi setup without Node.js or Docker)**:
-
-Download the Linux or Windows binary from [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) and verify it against the SHA-256 digest shown on the release page. On Linux, run `chmod +x` on the downloaded file first:
-
-```sh
-./phone-bridge init --config bridge.config.json --public-url http://<LAN_IP>:8787 --host 0.0.0.0 --allow-insecure-lan
-./phone-bridge serve --config bridge.config.json
-# In a second terminal
-./phone-bridge pair --config bridge.config.json
-```
-
-<details>
-<summary>Other options: prebuilt GHCR image / Node.js 22+ source</summary>
-
-- **Prebuilt GHCR multi-arch image**: Set `PHONE_BRIDGE_IMAGE=ghcr.io/hsd221/android-phone-bridge:latest` in `.env`, then run `docker compose pull && docker compose up -d --no-build`.
-- **Node.js 22+ source** (`npm ci && npm run build`):
-  ```sh
-  node dist/cli.js init --config bridge.config.json --public-url https://phone-bridge.example.com
-  node dist/cli.js serve --config bridge.config.json
-  # Generate QR code and one-time pairing code in a second terminal
-  node dist/cli.js pair --config bridge.config.json
-  ```
-- See the [Deployment Guide](docs/DEPLOYMENT-EN.md) for Caddy / native TLS reverse proxy setup, systemd, offline container archives, and LAN Docker configuration.
-
-</details>
-
-### 2. Install the APK and pair your phone
-
-1. Download `phone-bridge-<version>.apk` from [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases), verify the SHA-256 digest shown on the release page, and install on Android 11+.
-2. Open the **Connection** tab and tap **Scan to pair**, or enter the Bridge URL and one-time code manually. If connecting over plain local Wi-Fi HTTP, turn on **Allow local HTTP connection** first.
-3. Open **Settings** and **Access** to enable Accessibility, background exemptions, desired tool toggles, and target app permissions. Start with a single app like Calculator when testing.
-
-> [!NOTE]
-> On Android 13+ or vendor ROMs, sideloaded APKs often have Accessibility greyed out as *Restricted settings*. Open system **App info → ⋮ → Allow restricted settings** first, then return to enable Accessibility and disable battery restrictions.
-
-### 3. Connect your MCP client
-
-Read `harnessToken` from `bridge.config.json`. With Docker Compose, print it via `docker compose exec bridge cat /data/bridge.config.json`.
-
-```json
-{
-  "mcpServers": {
-    "phone": {
-      "url": "https://phone-bridge.example.com/mcp",
-      "headers": {
-        "Authorization": "Bearer <harnessToken>"
-      }
-    }
-  }
-}
-```
-
-> Streamable HTTP works directly in clients such as Cursor, Claude Code, and VS Code; replace the URL with `http://<LAN_IP>:8787/mcp` for local Wi-Fi testing. Local `stdio`-only clients such as Claude Desktop can use `phone-bridge mcp --config ...`, `node /path/to/dist/cli.js mcp --config ...`, or `docker compose exec -T bridge node /app/dist/cli.js mcp`. See the [Deployment Guide](docs/DEPLOYMENT-EN.md).
-
----
-
 ## Documentation
 
 > [!IMPORTANT]
 > CI verifies the Bridge on Ubuntu and Windows, Docker smoke checks, and AOSP emulators (API 35 / 36 / 36.1). Background behavior and lock-screen layouts on vendor-customized ROMs should be validated on physical hardware following [TESTING-EN.md](docs/TESTING-EN.md).
 
-| Document (English) | Chinese Default | Scope |
+| Document (English) | Chinese (zh-CN) | Scope |
 | :--- | :--- | :--- |
 | [Deployment & Usage (DEPLOYMENT-EN.md)](docs/DEPLOYMENT-EN.md) | [DEPLOYMENT.md](docs/DEPLOYMENT.md) | Docker, binaries, source builds, QR pairing, Caddy/systemd, credential revocation |
 | [Protocol Specification (PROTOCOL-EN.md)](docs/PROTOCOL-EN.md) | [PROTOCOL.md](docs/PROTOCOL.md) | WebSocket handshake, 23 tool contracts, coordinate scaling, batching, error codes |
@@ -265,6 +281,6 @@ Read `harnessToken` from `bridge.config.json`. With Docker Compose, print it via
 
 <div align="center">
 
-Licensed under [Apache License 2.0](LICENSE) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · Star the repository if you find it useful
+Licensed under [Apache License 2.0](LICENSE) · Featured as [Emerging in Awesome AI Agents](https://github.com/NipunaRanasinghe/awesome-ai-agents/blob/main/EMERGING.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · Star the repository if you find it useful
 
 </div>

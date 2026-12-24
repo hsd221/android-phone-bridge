@@ -4,19 +4,17 @@
 
 # Android Phone Bridge
 
-**无需 Root，通过 MCP（Model Context Protocol）将 Android 11+ 手机能力安全暴露给 AI Agent**
+**让 Claude Code、Cursor 或你的本地模型通过 Wi-Fi / 4G / 5G 读取与操作 Android 11+ 手机——无需 Root、无需第三方云中转，仅能访问你授权的应用与工具**
 
 **简体中文** | [English](README.md)
 
-[![Release](https://img.shields.io/github/v/release/hsd221/android-phone-bridge?style=flat-square&label=Release)](https://github.com/hsd221/android-phone-bridge/releases)
+[![Release](https://img.shields.io/github/v/release/hsd221/android-phone-bridge?style=flat-square&label=Release)](https://github.com/hsd221/android-phone-bridge/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/hsd221/android-phone-bridge/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/hsd221/android-phone-bridge/actions)
-[![Android](https://img.shields.io/badge/Android-11%2B%20(API%2030%2B)-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/hsd221/android-phone-bridge/releases)
-[![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?style=flat-square&logo=nodedotjs&logoColor=white)](package.json)
+[![Android](https://img.shields.io/badge/Android-11%2B%20(API%2030%2B)-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/hsd221/android-phone-bridge/releases/latest)
 [![License](https://img.shields.io/github/license/hsd221/android-phone-bridge?style=flat-square)](LICENSE)
 [![Glama](https://glama.ai/mcp/servers/hsd221/android-phone-bridge/badges/score.svg)](https://glama.ai/mcp/servers/hsd221/android-phone-bridge)
-[![Emerging in Awesome AI Agents](https://img.shields.io/badge/Emerging_in-Awesome_AI_Agents-0969da?style=flat-square)](https://github.com/NipunaRanasinghe/awesome-ai-agents/blob/main/EMERGING.md)
 
-[效果演示](#效果演示) · [为什么用它](#为什么用-android-phone-bridge) · [配对与界面](#配对与界面) · [架构与原理](#架构与原理) · [工具能力](#mcp-工具能力) · [快速开始](#快速开始) · [文档导航](#文档导航)
+[**下载 APK**](https://github.com/hsd221/android-phone-bridge/releases/latest) · [**快速开始**](#快速开始) · [效果演示](#效果演示) · [实测对比](#实测对比) · [配对与界面](#配对与界面) · [架构与原理](#架构与原理) · [工具能力](#mcp-工具能力) · [文档导航](#文档导航)
 
 </div>
 
@@ -24,14 +22,15 @@
 
 ## 效果演示
 
-> [!TIP]
-> 手机作为客户端**主动出站**连接 Bridge，无需内网穿透；所有读取与操作默认全拒绝，支持分应用授权与通知栏随时暂停。
-
 <div align="center">
   <!-- 若需替换为更高清的 MP4 视频，在 GitHub 网页编辑框直接拖入 .mp4 即可自动生成播放器 -->
   <img src="docs/assets/demo-workflow.gif" alt="AI Agent 通过 MCP 操作 Android 手机演示" width="780" />
   <p><sub>▲ 实机录屏：AI Agent 经 Streamable HTTP 调用 MCP 工具打开演示应用、读取控件、输入文字、点击确认、滑动并截屏</sub></p>
+  <p><a href="https://www.bilibili.com/video/BV15AUSzNEFL/"><b>▶ 在 B 站观看完整宣传片</b></a></p>
 </div>
+
+> [!TIP]
+> 手机作为客户端**主动出站**连接 Bridge，无需内网穿透；除基础状态查询外，所有应用与工具默认关闭、需你手动放行，通知栏可随时查看 AI 正在执行什么操作，也能一键暂停操作或暂停全部。
 
 ---
 
@@ -44,9 +43,94 @@
 | 维度 | 传统 ADB + MCP | 纯视觉截屏 Agent | 手机自带 AI | Android Phone Bridge |
 | :--- | :--- | :--- | :--- | :--- |
 | **网络与场景** | 依赖 USB 数据线或同一局域网，外出需配内网穿透 | 多数需局域网调试或桌面端伴随转发 | 仅限本机在线调用 | **蜂窝流量 / Wi-Fi 主动出站直连**，出门也能连家里 Agent |
-| **Token 与速度** | 需自行拼装命令与截图 | 每步传高分辨率截图，耗时且费 Token | 黑盒调度 | **无障碍控件树 + `compact` 精简 + 8 步批量调用**，按需才截图 |
+| **Token 与速度** | 需自行拼装命令与截图 | 每步传高分辨率截图，耗时且费 Token | 黑盒调度 | **无障碍控件树 + `compact` 精简 + 8 步批量调用**，在 [75 题实测](#实测对比) 中用时、Token 与成本最低 |
 | **隐私与模型** | 取决于外围脚本 | 图片普遍送往云端视觉模型 | 绑定厂商云端与默认模型 | **全自托管，可接本地私有模型**，Bridge 不落盘屏幕与输入 |
-| **安全边界** | 打开调试即交出整机控制权 | 依赖应用自身防误触 | 由厂商策略决定 | **默认全拒绝、白/黑名单分应用读写分离、密码界面拦截、通知栏急停** |
+| **安全边界** | 打开调试即交出整机控制权 | 依赖应用自身防误触 | 由厂商策略决定 | **仅限手动授权的应用与工具、白/黑名单读写分离、密码输入保护、通知栏实时查看与急停** |
+
+### 实测对比
+
+在 **75 道完全配对题目**（AndroidWorld `seed=30` 共 45 题、AndroidLab 共 30 题，合计 300 轮）中，对比 **Android Phone Bridge `v0.4.1`**、ADB、`mobile-mcp` `v1.0.23` 与 `arc-mcp` `v1.14.0`：
+
+- **双基准汇总（75 题）**：用时 **`71.2s`**（最低） · Token **`329,425`**（最低） · 成本 **`$0.3939`**（最低） · 成功率 `48.0%`（36/75；*ADB 41.3%、`mobile-mcp` 50.7%、`arc-mcp` 52.0%*）
+- **AndroidLab（30 题）**：成功率 **`56.7%`**（17/30，**#1**） · 用时 `68.2s` · Token **`265,132`**
+- **AndroidWorld（45 题）**：成功率 `42.2%`（19/45） · 用时 **`71.3s`** · Token **`347,804`**
+
+<div align="center">
+  <img src="docs/assets/Benchmark-MCP-ZH.png" alt="75 题双基准配对实测对比：Android Phone Bridge v0.4.1、ADB、mobile-mcp v1.0.23 与 arc-mcp v1.14.0" width="780" />
+  <p><sub>▲ 环境：<code>deepseek-flash</code> / <code>dsh 0.3.0-rc.3</code>，上限 30 步 / 420s，<code>arc-mcp</code> 禁用非 UI 快捷工具；成本按谷时单价（命中 $0.003 / 未命中 $0.15 / 输出 $0.60 per 1M tokens）。成功率越高越优，其余越低越优。</sub></p>
+</div>
+
+---
+
+## 快速开始
+
+### 1. 启动 Bridge 并生成配对码
+
+**Docker Compose（GHCR 预构建镜像，公网 HTTPS 长期部署）**：
+
+```sh
+git clone https://github.com/hsd221/android-phone-bridge.git && cd android-phone-bridge
+cp .env.example .env
+# 编辑 .env：将 BRIDGE_PUBLIC_URL 设为手机可访问的 HTTPS 地址，
+# 并设置 PHONE_BRIDGE_IMAGE=ghcr.io/hsd221/android-phone-bridge:latest
+docker compose pull && docker compose up -d --no-build
+docker compose exec bridge node /app/dist/cli.js pair
+```
+
+**单文件程序（局域网最速试跑——无需 Docker、Node.js 或域名）**：
+
+从 [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases/latest) 下载 `phone-bridge-<版本>-linux-x64`、`linux-arm64` 或 `windows-x64.exe` 并对照页面显示的 SHA-256 摘要校验，Linux 需先添加可执行权限 `chmod +x`：
+
+```sh
+./phone-bridge init --config bridge.config.json --public-url http://<局域网IP>:8787 --host 0.0.0.0 --allow-insecure-lan
+./phone-bridge serve --config bridge.config.json
+# 在第二个终端生成二维码与一次性配对码
+./phone-bridge pair --config bridge.config.json
+```
+
+<details>
+<summary>其他部署方式：本地 Docker 构建 / Node.js 22+ 源码</summary>
+
+- **本地 Docker 源码构建**：编辑 `.env` 中的 `BRIDGE_PUBLIC_URL` 后执行 `docker compose up -d --build`。
+- **源码运行**（`npm ci && npm run build`）：
+  ```sh
+  node dist/cli.js init --config bridge.config.json --public-url https://phone-bridge.example.com
+  node dist/cli.js serve --config bridge.config.json
+  # 在另一终端生成二维码与一次性配对码
+  node dist/cli.js pair --config bridge.config.json
+  ```
+- HTTPS 反向代理、systemd、离线容器归档与局域网 Docker 配置见 [部署指南](docs/DEPLOYMENT.md)。
+
+</details>
+
+### 2. 安装 APK 并配对授权
+
+1. 从 [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases/latest) 下载 `phone-bridge-<版本>.apk` 并核对页面显示的 SHA-256 摘要，安装至 Android 11+ 设备。
+   > **从 v0.4.0 之前版本升级？** 因签名密钥变更，需先卸载旧版 APK 再安装（`v0.4.0` → `v0.4.1` 可直接覆盖升级）。
+2. 打开手机端 **连接** 页扫码配对，或手动输入 Bridge 地址与配对码。走局域网 HTTP 试跑时需先打开 **允许本地 HTTP 连接**。
+3. 在 **设置** 与 **访问** 页开启无障碍服务、后台保活、所需工具开关和目标应用权限，初次测试建议先只放行计算器等单个应用。
+
+> [!NOTE]
+> Android 13+ 或部分国产系统安装侧载 APK 后，无障碍开关会被系统置灰提示“受限制的设置”。请先进入系统 **应用信息 → 右上角 ⋮ → 允许受限制的设置**，再返回开启无障碍并放行自启动与电池限制。
+
+### 3. 接入 MCP 客户端
+
+从 `bridge.config.json` 读取 `harnessToken`。Docker Compose 部署可执行 `docker compose exec bridge cat /data/bridge.config.json` 查看。
+
+```json
+{
+  "mcpServers": {
+    "phone": {
+      "url": "https://phone-bridge.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer <harnessToken>"
+      }
+    }
+  }
+}
+```
+
+> 支持 Streamable HTTP 的客户端（如 Cursor、Claude Code、VS Code）可直接使用上方配置，局域网试跑将地址改为 `http://<局域网IP>:8787/mcp`。仅支持本地 `stdio` 的客户端（如 Claude Desktop）可使用 `phone-bridge mcp --config ...`、`node /path/to/dist/cli.js mcp --config ...` 或 `docker compose exec -T bridge node /app/dist/cli.js mcp`，详见 [部署指南](docs/DEPLOYMENT.md)。
 
 ---
 
@@ -122,7 +206,7 @@ flowchart LR
 
 - **手机只作“眼睛与双手”**：推理与决策留在外部 Agent Harness；移动端按授权执行，支持人与 AI 协同操作。
 - **未 Root 为主，可选 Shizuku 增强**：基础感知与触控依托 Android 无障碍与系统权限；授权非 Root **Shizuku（shell UID 2000）** 后可增强应用启动、本地解锁、坐标/按键输入及后台剪贴板读取，且不开放通用 Shell。
-- **敏感窗口与防重放保护**：自动拦截桥自身界面、锁屏、密码键盘及未授权窗口；Bridge 不落盘屏幕、截图、定位或输入文本；断线后绝不自动重放副作用操作。
+- **敏感窗口与防重放保护**：自动拦截桥自身界面、锁屏及未授权窗口（含输入法），对密码输入框脱敏并禁止填入；Bridge 不落盘屏幕、截图、定位或输入文本；断线后绝不自动重放副作用操作。
 
 ---
 
@@ -132,7 +216,7 @@ flowchart LR
 
 - **状态与感知（10）**：`phone_status` · `phone_device_info` · `phone_apps` · `phone_ui` · `phone_screenshot` · `phone_notifications` · `phone_clipboard` · `phone_media` · `phone_media_read` · `phone_location`
 - **交互与控制（10）**：`phone_open_app` · `phone_tap` · `phone_swipe` · `phone_gesture` · `phone_input` · `phone_back` · `phone_key` · `phone_set_clipboard` · `phone_lock` · `phone_unlock`
-- **文件传输（2）** 包括 `phone_file_list` 和 `phone_file_transfer`
+- **文件传输（2）**：`phone_file_list` · `phone_file_transfer`
 - **批量编排（1）**：`phone_batch`（单次请求 1–8 步顺序执行或并行只读）
 
 <details>
@@ -149,7 +233,7 @@ flowchart LR
 | | `phone_clipboard` | 解锁状态下读取剪贴板文本（配合非 Root Shizuku 支持后台读取） |
 | | `phone_media` | 按图片 / 视频 / 全部列出共享媒体元数据 |
 | | `phone_media_read` | 按 `phone_media` 返回的 URI 读取图片或视频，可指定字节上限，图片超限可选缩略图 |
-| | `phone_location` | 获取设备当前经纬度与精度（需“始终允许”后台定位） |
+| | `phone_location` | 获取设备当前经纬度与精度（后台读取需“始终允许”定位） |
 | **交互与控制** | `phone_open_app` | 启动已授权包名的应用 |
 | | `phone_tap` | 通过 `nodeId`、唯一精确 `target` 或物理坐标点击 / 长按（50–2000 ms） |
 | | `phone_swipe` | 物理坐标两点滑动 |
@@ -178,74 +262,6 @@ flowchart LR
 
 ---
 
-## 快速开始
-
-### 1. 启动 Bridge 并生成配对码
-
-**Docker Compose（公网 HTTPS 长期部署）**：
-
-```sh
-cp .env.example .env    # 将 BRIDGE_PUBLIC_URL 设为手机可访问的 HTTPS 地址
-docker compose up -d --build
-docker compose exec bridge node /app/dist/cli.js pair
-```
-
-**单文件程序（无 Node.js 或 Docker，局域网快速试跑）**：
-
-从 [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) 下载对应平台产物并对照页面显示的 SHA-256 摘要校验，Linux 需先添加可执行权限 `chmod +x`：
-
-```sh
-./phone-bridge init --config bridge.config.json --public-url http://<局域网IP>:8787 --host 0.0.0.0 --allow-insecure-lan
-./phone-bridge serve --config bridge.config.json
-# 在第二个终端生成二维码与一次性配对码
-./phone-bridge pair --config bridge.config.json
-```
-
-<details>
-<summary>其他部署方式：GHCR 镜像 / Node.js 22+ 源码</summary>
-
-- **GHCR 多架构镜像**：在 `.env` 中设置 `PHONE_BRIDGE_IMAGE=ghcr.io/hsd221/android-phone-bridge:latest` 后运行 `docker compose pull && docker compose up -d --no-build`。
-- **源码运行**（`npm ci && npm run build`）：
-  ```sh
-  node dist/cli.js init --config bridge.config.json --public-url https://phone-bridge.example.com
-  node dist/cli.js serve --config bridge.config.json
-  # 在另一终端生成二维码与一次性配对码
-  node dist/cli.js pair --config bridge.config.json
-  ```
-- HTTPS 反向代理、systemd、离线容器归档与局域网 Docker 配置见 [部署指南](docs/DEPLOYMENT.md)。
-
-</details>
-
-### 2. 安装 APK 并配对授权
-
-1. 从 [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases) 下载 `phone-bridge-<版本>.apk` 并核对页面显示的 SHA-256 摘要，安装至 Android 11+ 设备。
-2. 打开手机端 **连接** 页扫码配对，或手动输入 Bridge 地址与配对码。走局域网 HTTP 试跑时需先打开 **允许本地 HTTP 连接**。
-3. 在 **设置** 与 **访问** 页开启无障碍服务、后台保活、所需工具开关和目标应用权限，初次测试建议先只放行计算器等单个应用。
-
-> [!NOTE]
-> Android 13+ 或部分国产系统安装侧载 APK 后，无障碍开关会被系统置灰提示“受限制的设置”。请先进入系统 **应用信息 → 右上角 ⋮ → 允许受限制的设置**，再返回开启无障碍并放行自启动与电池限制。
-
-### 3. 接入 MCP 客户端
-
-从 `bridge.config.json` 读取 `harnessToken`。Docker Compose 部署可执行 `docker compose exec bridge cat /data/bridge.config.json` 查看。
-
-```json
-{
-  "mcpServers": {
-    "phone": {
-      "url": "https://phone-bridge.example.com/mcp",
-      "headers": {
-        "Authorization": "Bearer <harnessToken>"
-      }
-    }
-  }
-}
-```
-
-> 支持 Streamable HTTP 的客户端（如 Cursor、Claude Code、VS Code）可直接使用上方配置，局域网试跑将地址改为 `http://<局域网IP>:8787/mcp`。仅支持本地 `stdio` 的客户端（如 Claude Desktop）可使用 `phone-bridge mcp --config ...`、`node /path/to/dist/cli.js mcp --config ...` 或 `docker compose exec -T bridge node /app/dist/cli.js mcp`，详见 [部署指南](docs/DEPLOYMENT.md)。
-
----
-
 ## 文档导航
 
 > [!IMPORTANT]
@@ -256,7 +272,7 @@ docker compose exec bridge node /app/dist/cli.js pair
 | [部署与使用指南 (DEPLOYMENT.md)](docs/DEPLOYMENT.md) | Docker / 单文件 / 源码部署、扫码配对、Caddy 反代、systemd 与凭证撤销 |
 | [通信协议规范 (PROTOCOL.md)](docs/PROTOCOL.md) | WebSocket 握手、23 项工具参数与坐标换算、批量调用与错误码表 |
 | [技术实现与架构设计 (IMPLEMENTATION.md)](docs/IMPLEMENTATION.md) | 模块职责、出站中继、双重凭证隔离、无障碍多窗口校验、Shizuku 与本地解锁 |
-| [Android 界面与组件 (ANDROID-UI.md)](docs/ANDROID-UI.md) | 三页分工、黑白名单 / YOLO 权限模式、调用状态提示、语言资源与自动更新 |
+| [Android 界面与组件 (ANDROID-UI.md)](docs/ANDROID-UI.md) | 四页分工、黑白名单 / YOLO 权限模式、调用状态提示、语言资源与自动更新 |
 | [测试与设备验收记录 (TESTING.md)](docs/TESTING.md) | 自动化检查命令、AOSP 模拟器闭环、CI 矩阵与实体真机 10 步验收 |
 | [更新日志 (CHANGELOG.zh-CN.md)](CHANGELOG.zh-CN.md) | 版本发布历史与面向用户的变更汇总（[English](CHANGELOG.md)） |
 | [参与贡献指南 (CONTRIBUTING.zh-CN.md)](CONTRIBUTING.zh-CN.md) | 本地开发环境、校验命令、安全设计边界与 PR 规范（[English](CONTRIBUTING.md)） |
@@ -266,6 +282,6 @@ docker compose exec bridge node /app/dist/cli.js pair
 
 <div align="center">
 
-基于 [Apache License 2.0](LICENSE) 开源 · [更新日志](CHANGELOG.zh-CN.md) · [参与贡献](CONTRIBUTING.zh-CN.md) · [安全策略](SECURITY.zh-CN.md) · 若这个项目对你有帮助，欢迎 Star 支持
+基于 [Apache License 2.0](LICENSE) 开源 · 收录于 [Awesome AI Agents (Emerging)](https://github.com/NipunaRanasinghe/awesome-ai-agents/blob/main/EMERGING.md) · [更新日志](CHANGELOG.zh-CN.md) · [参与贡献](CONTRIBUTING.zh-CN.md) · [安全策略](SECURITY.zh-CN.md) · 若这个项目对你有帮助，欢迎 Star 支持
 
 </div>
