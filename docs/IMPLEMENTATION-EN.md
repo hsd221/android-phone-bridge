@@ -43,7 +43,7 @@ Credential persistence:
 
 ### 3. Native Accessibility Screenshots & UI Perception
 - **Avoiding `MediaProjection` overhead**: Continuous screen-capture streaming consumes heavy CPU/battery and triggers recurring system projection prompts. Since Android 11 (API 30), `AccessibilityService.takeScreenshot` provides lightweight, on-demand single-frame capture without media projection.
-- **Multi-window checks & sensitive-surface blocking**: Before parsing UI nodes or returning screenshots, the service inspects every visible window. Unauthorized app windows, lock screens, or secure windows (such as password keyboards) immediately block perception and interaction.
+- **Multi-window checks & sensitive-surface blocking**: Before reading UI nodes, taking screenshots, or performing actions, the service inspects every visible window. Lock screens, windows whose owner cannot be verified, and unauthorized app windows (including IMEs) immediately block the request. Password fields are redacted as `[redacted]` and blocked from remote text input or `ENTER`.
 
 ### 4. Authorization Policies and Request Semantics
 - **App access modes** are evaluated on the phone. **Allowlist** continues to use `apps`, while **Blocklist** stores restricted packages only under `appRestrictions`. Missing or unrecognized `appMode` values default to allowlist. Switching to blocklist and restricting selected apps happens atomically in one commit. **YOLO** leaves both lists untouched. Window checks, UI nodes, notifications, and app launches share the exact same policy evaluator.
