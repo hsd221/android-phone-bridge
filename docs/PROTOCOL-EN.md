@@ -136,6 +136,7 @@ After upgrade:
 ```
 
 - **Timestamps & timeout**: Unix timestamps in milliseconds. Default timeout is 30 seconds (max 60 seconds).
+- The Bridge sends `acceptErrorReason: true` in the request envelope when the caller supports structured reasons. The phone only includes `error.reason` when this flag is present, keeping responses compatible with older Bridges that reject unknown error fields. Both HTTP and stdio MCP enable it automatically. Direct `/api/call` clients can opt in with the `X-Phone-Bridge-Error-Reason: 1` header. Older phones may omit the reason.
 - **Scheduling semantics**:
   - **Serialized across requests**: At most 8 in-flight requests are queued on the phone. A `phone_batch` counts as one request and prevents interleaving. Write operations always serialize; only explicitly parallel read steps inside a single batch overlap.
   - **Deduplication & re-checks**: The phone retains recent request IDs to reject replays, and re-validates permissions, pause state, and `expiresAt` immediately before execution.
@@ -271,6 +272,19 @@ Full `phone_status` includes `batch: { maxSteps, parallelReads }` and `bridge: {
 > - `physicalX = round(imageX / scaleX)`
 > - `physicalY = round(imageY / scaleY)`
 
+#### Accessibility service
+
+With the phone online, `phone_status({"compact":false})` reports the system switch in `accessibility.enabled` (`null` if unreadable), the live service connection in `accessibility.connected`, and the current state in `accessibility.state`. The existing `permissions.accessibility` boolean matches `accessibility.connected`. Top-level `connected` describes only the Bridge link. Older phones may omit the `accessibility` object.
+
+| `accessibility.state` | Meaning and next step |
+| --- | --- |
+| `CONNECTED` | The service is connected. Tool permissions and pauses still apply. |
+| `DISABLED` | Turn on the Phone Bridge accessibility service in system settings. |
+| `ENABLED_BUT_DISCONNECTED` | The switch is on. Check again shortly. If the service stays disconnected, check for other automation tools or turn the service off and back on. |
+| `SETTING_UNREADABLE` | The service is disconnected and the switch could not be read. Check Accessibility in system settings. |
+
+When the service is unavailable, `error.code` remains `ACCESSIBILITY_UNAVAILABLE`. If the service was disconnected at the start, `error.reason` matches one of the three disconnected states above. A disconnect during a call returns `DISCONNECTED_DURING_OPERATION` for that call only. Actions that may have taken effect carry `outcomeUnknown: true`. A batch preserves the reason in the failed step and the top-level error. After reconnection, check the outcome and confirm whether to continue. Never replay the interrupted action automatically.
+
 ---
 
 ## 5. Responses, Cancellation & Error Codes
@@ -363,7 +377,7 @@ Bridge sends explicit cancel frames on timeout or client abort:
 | `THUMBNAIL_UNAVAILABLE` | Image decoding failed or a JPEG could not fit the requested limit. |
 | `FILE_UNAVAILABLE` / `FILE_CLEANUP_FAILED` | Check folder access, storage space and temporary files. |
 | `MEDIA_UNAVAILABLE` | Media provider or stream temporarily unreadable. |
-| `ACCESSIBILITY_UNAVAILABLE` | Phone Bridge Accessibility Service disabled or killed by OS. |
+| `ACCESSIBILITY_UNAVAILABLE` | Service unavailable or interrupted. See [Accessibility service](#accessibility-service) for `error.reason`. |
 | `DEVICE_LOCKED` | Device is locked; regular UI tools are blocked. |
 | `USER_UNLOCK_REQUIRED` | Requires manual unlock (first unlock after reboot, biometric prompt, unconfigured local credential, or non-empty input). |
 | `LOCAL_CREDENTIAL_UNAVAILABLE` | Local credential could not be decrypted or is malformed; reconfigure on phone. |

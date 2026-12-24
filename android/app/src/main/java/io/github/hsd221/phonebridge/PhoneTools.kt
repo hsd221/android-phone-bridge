@@ -29,7 +29,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 class PhoneTools(private val service: BridgeService, private val prefs: BridgePrefs) {
-    private fun accessibility() = PhoneAccessibilityService.instance ?: throw ToolFailure("ACCESSIBILITY_UNAVAILABLE", text(R.string.err_accessibility_required))
+    private fun accessibility() = requireAccessibility(service)
     private fun granted(permission: String) = service.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
     private val shizuku = ShizukuSupport(service)
     suspend fun execute(tool: String, args: JSONObject, ensure: () -> Unit): JSONObject =
@@ -50,9 +50,18 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
             }.also { ensure() }
             "phone_media_read" -> readMedia(args, ensure)
             "phone_file_list" -> withContext(Dispatchers.IO) { PhoneFiles(service.contentResolver, prefs, ensure).list(args) }.also { ensure() }
+            "phone_location" -> withTimeout(args.optLong("timeoutMs", 15000)) { location(ensure) }
+            "phone_open_app" -> openApp(args.getString("packageName"), ensure)
+            else -> accessibilityCall(tool, args, target, ensure)
+        }
+        if (args.has("packageName")) target.app = args.getString("packageName")
+        return data
+    }
+
+    private suspend fun accessibilityCall(tool: String, args: JSONObject, target: CallTarget, ensureRequest: () -> Unit): JSONObject {
+        suspend fun dispatch(ensure: () -> Unit) = when (tool) {
             "phone_unlock" -> LocalUnlocker(service, prefs).unlock(ensure)
             "phone_lock" -> accessibility().lock(ensure)
-            "phone_location" -> withTimeout(args.optLong("timeoutMs", 15000)) { location(ensure) }
             "phone_ui" -> accessibility().queryUi(UiQuery(args), ensure).also { ensure(); target.app = it.optString("packageName") }
             "phone_screenshot" -> accessibility().screenshot(args, ensure) { target.app = it }
             "phone_tap" -> tap(args, ensure, target)
@@ -61,11 +70,14 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
             "phone_input" -> input(args, ensure, target)
             "phone_back" -> back(args, ensure)
             "phone_key" -> key(args, ensure, target)
-            "phone_open_app" -> openApp(args.getString("packageName"), ensure)
             else -> throw ToolFailure("UNKNOWN_TOOL", text(R.string.err_unknown_tool))
         }
-        if (args.has("packageName")) target.app = args.getString("packageName")
-        return data
+        // 无障碍未连接时仍允许原有的独立 Shizuku 路径。已绑定时，解绑也必须阻止后续派发和回退。
+        val session = PhoneAccessibilityService.instance?.session ?: return dispatch(ensureRequest)
+        return session.guard(tool in BridgeTools.operations) {
+            val callContext = currentCoroutineContext()
+            dispatch { callContext.ensureActive(); ensureRequest() }
+        }
     }
     fun status(compact: Boolean = false): JSONObject {
         val policy = prefs.policy()
@@ -76,13 +88,15 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
         val apps = JSONObject()
         policy.apps.filterKeys { it != service.packageName }.forEach { (name, access) -> apps.put(name, JSONObject().put("read", access.read).put("operate", access.operate)) }
         val shizukuStatus = shizuku.status()
+        val accessibility = AccessibilityStatus.read(service)
         return status.put("deviceId", prefs.deviceId)
             .put("appVersion", BuildConfig.VERSION_NAME).put("appVersionCode", BuildConfig.VERSION_CODE)
             .put("androidApi", Build.VERSION.SDK_INT)
             .put("tools", JSONObject(BridgeTools.all.associateWith { it in policy.tools }))
             .put("batch", JSONObject().put("maxSteps", ToolBatch.MAX_STEPS).put("parallelReads", true))
             .put("capabilities", JSONObject(Capability.entries.associate { it.name.lowercase() to (it in policy.capabilities) }))
-            .put("permissions", JSONObject().put("accessibility", PhoneAccessibilityService.instance != null)
+            .put("accessibility", accessibility.toJson())
+            .put("permissions", JSONObject().put("accessibility", accessibility.connected)
                 .put("fineLocation", granted(Manifest.permission.ACCESS_FINE_LOCATION)).put("coarseLocation", granted(Manifest.permission.ACCESS_COARSE_LOCATION))
                 .put("backgroundLocation", granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
                 .put("locationForegroundService", service.locationForeground).put("notifications", Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS))
@@ -315,13 +329,13 @@ class PhoneTools(private val service: BridgeService, private val prefs: BridgePr
     // 绑定 Shizuku 期间前台可能已切换，真正派发前须重新核验，不能悄悄失去已有的窗口检查。
     private fun inputCheck(tool: String, args: JSONObject, ensure: () -> Unit): () -> Unit {
         val packageName = args.getString("packageName")
-        val hadAccessibility = PhoneAccessibilityService.instance != null
+        val original = PhoneAccessibilityService.instance
         val verify: () -> Unit = {
             ensure()
             val current = PhoneAccessibilityService.instance
+            if (original != null && current !== original) throw AccessibilityState.DISCONNECTED_DURING_OPERATION.failure()
             if (current != null) current.authorizedRoot(tool, packageName)
             else {
-                if (hadAccessibility) throw ToolFailure("ACCESSIBILITY_UNAVAILABLE", text(R.string.err_accessibility_required))
                 if (packageName == service.packageName) throw ToolFailure("APP_DENIED", text(R.string.err_app_local_only))
                 prefs.policy().requireApp(packageName, operation = true)
                 if (service.getSystemService(KeyguardManager::class.java).isKeyguardLocked) throw ToolFailure("DEVICE_LOCKED", text(R.string.err_device_locked))

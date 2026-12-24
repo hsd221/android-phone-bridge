@@ -40,7 +40,15 @@ enum class AppMode(val id: String, val defaultAccess: AppAccess) {
     }
 }
 
-class ToolFailure(val code: String, override val message: String, val outcomeUnknown: Boolean = false, val step: Int? = null) : Exception(message)
+class ToolFailure(
+    val code: String,
+    override val message: String,
+    val outcomeUnknown: Boolean = false,
+    val step: Int? = null,
+    val reason: String? = null,
+) : Exception(message) {
+    fun withUnknownOutcome() = if (outcomeUnknown) this else ToolFailure(code, message, true, step, reason)
+}
 
 data class AccessPolicy(
     val pausedAll: Boolean = false,

@@ -8,7 +8,7 @@ export async function callBridge(baseUrl: string, config: Config, tool: ToolName
   try {
     const timeout = AbortSignal.timeout(config.requestTimeoutMs + 3000);
     const response = await fetch(`${baseUrl}/api/call`, { method: 'POST',
-      headers: { authorization: `Bearer ${config.harnessToken}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${config.harnessToken}`, 'content-type': 'application/json', 'x-phone-bridge-error-reason': '1' },
       body: JSON.stringify({ tool, args }), signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
     const payload: unknown = await response.json().catch(() => null);
     const parsed = resultSchema.safeParse(payload);

@@ -81,7 +81,7 @@ export function createBridge(config: Config) {
       if (!isTool(input.tool)) return json(res, 400, failure('TOOL_NOT_SUPPORTED_BY_BRIDGE', 'This Bridge does not support the requested tool; update and restart the Bridge'));
       const abort = new AbortController();
       res.once('close', () => { if (!res.writableEnded) abort.abort(); });
-      return json(res, 200, await broker.call(input.tool, input.args, abort.signal));
+      return json(res, 200, await broker.call(input.tool, input.args, abort.signal, req.headers['x-phone-bridge-error-reason'] === '1'));
     }
     if (path === '/mcp') {
       if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return json(res, 405, { error: 'Use stateless MCP POST' }); }

@@ -55,7 +55,7 @@ internal suspend fun runTouchGesture(
             if (!accepted) throw ToolFailure("ACTION_REJECTED", text(R.string.err_gesture_rejected))
         } catch (error: Exception) {
             if (hold) dispatch(TouchPhase.RELEASE) {}
-            if (error is ToolFailure) failed(ToolFailure(error.code, error.message, hold || error.outcomeUnknown))
+            if (error is ToolFailure) failed(if (hold) error.withUnknownOutcome() else error)
             else interrupted()
         }
     }

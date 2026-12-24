@@ -10,6 +10,9 @@ import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
 import okhttp3.ConnectionPool
 import okhttp3.Request
@@ -164,6 +167,49 @@ class DesignImprovementsTest {
         ui()
     }
 
+    private fun accessibilityStatus(state: AccessibilityState, enabled: Boolean?) {
+        val connected = state == AccessibilityState.CONNECTED
+        val status = ok("phone_status", JSONObject().put("compact", false))
+        assertTrue(status.getBoolean("connected"))
+        assertEquals(connected, status.getJSONObject("permissions").getBoolean("accessibility"))
+        val detail = status.getJSONObject("accessibility")
+        assertEquals(state.name, detail.getString("state"))
+        assertEquals(enabled ?: JSONObject.NULL, detail.get("enabled"))
+        assertEquals(connected, detail.getBoolean("connected"))
+        val row = SystemPermissions.read(context).getValue("accessibility")
+        assertEquals(connected, row.allowed)
+        assertEquals(context.getString(state.messageId), row.description)
+    }
+
+    private suspend fun accessibilityInterruption(point: JSONObject) = coroutineScope {
+        accessibilityStatus(AccessibilityState.CONNECTED, true)
+        assertFalse(ok("phone_status").has("accessibility"))
+        // 等待测试按钮收到长按，再让系统在手势结束前解绑服务，保留系统开关。
+        val press = async(Dispatchers.IO) {
+            mcp("phone_tap", JSONObject(point.toString()).put("durationMs", 2000))
+        }
+        fixtureStatus("coordinate long pressed")
+        try {
+            instrumentation.getUiAutomation(0)
+            eventually("UiAutomation did not suppress accessibility") { PhoneAccessibilityService.instance == null }
+            val interrupted = press.await().getJSONObject("error")
+            assertEquals("ACCESSIBILITY_UNAVAILABLE", interrupted.getString("code"))
+            assertEquals("DISCONNECTED_DURING_OPERATION", interrupted.getString("reason"))
+            assertTrue(interrupted.getBoolean("outcomeUnknown"))
+            accessibilityStatus(AccessibilityState.ENABLED_BUT_DISCONNECTED, true)
+            val error = mcp("phone_ui").getJSONObject("error")
+            assertEquals("ACCESSIBILITY_UNAVAILABLE", error.getString("code"))
+            assertEquals("ENABLED_BUT_DISCONNECTED", error.getString("reason"))
+            assertEquals(context.getString(R.string.permission_allowed_disconnected), error.getString("message"))
+            assertFalse(error.has("outcomeUnknown"))
+        } finally {
+            instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+        }
+        eventually("Accessibility did not recover after UiAutomation") { PhoneAccessibilityService.instance != null }
+        accessibilityStatus(AccessibilityState.CONNECTED, true)
+        note("PASS: interrupted gesture, enabled but disconnected service, and recovery with Bridge online.")
+    }
+
     private suspend fun lockScreenAndPolicy() {
         val keyguard = context.getSystemService(KeyguardManager::class.java)
         val power = context.getSystemService(PowerManager::class.java)
@@ -256,6 +302,9 @@ class DesignImprovementsTest {
             shell("settings delete secure enabled_accessibility_services")
             eventually("Accessibility service did not unbind") { PhoneAccessibilityService.instance == null }
             denied("ACCESSIBILITY_UNAVAILABLE", "phone_lock")
+            shell("settings put secure enabled_accessibility_services ''")
+            accessibilityStatus(AccessibilityState.DISABLED, false)
+            assertEquals("DISABLED", mcp("phone_lock").getJSONObject("error").getString("reason"))
             assertUnlocked()
             shell("settings put secure enabled_accessibility_services $accessibilityComponent")
             shell("settings put secure accessibility_enabled 1")
@@ -366,6 +415,8 @@ class DesignImprovementsTest {
             ok("phone_tap", point)
             fixtureStatus("coordinate clicked")
             note("PASS: coordinate duration distinguishes long press from ordinary click.")
+            accessibilityInterruption(point)
+            ui()
             val screenshot = ok("phone_screenshot", JSONObject().put("maxDimension", 720))
             assertEquals(screenshot.getInt("width").toDouble() / screenshot.getInt("displayWidth"), screenshot.getDouble("scaleX"), 1e-12)
             assertEquals(screenshot.getInt("height").toDouble() / screenshot.getInt("displayHeight"), screenshot.getDouble("scaleY"), 1e-12)

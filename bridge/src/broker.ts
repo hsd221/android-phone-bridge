@@ -63,7 +63,7 @@ export class PhoneBroker {
     });
     socket.on('error', () => socket.terminate());
   }
-  async call(tool: ToolName, args: unknown, signal?: AbortSignal): Promise<ToolResult> {
+  async call(tool: ToolName, args: unknown, signal?: AbortSignal, acceptErrorReason = true): Promise<ToolResult> {
     const parsed = toolInputs[tool].safeParse(args);
     if (!parsed.success) return invalidArguments(parsed.error);
     const fullStatus = tool === 'phone_status' && !('compact' in parsed.data && parsed.data.compact);
@@ -98,7 +98,9 @@ export class PhoneBroker {
     }
     const id = randomUUID();
     const issuedAt = Date.now();
+    // 旧版 Bridge 和 stdio 都严格校验错误字段。只在接收方支持时让手机附带 reason。
     const request = JSON.stringify({ type: 'request', protocol: 1, deviceId: this.deviceId, id, issuedAt,
+      ...(acceptErrorReason && { acceptErrorReason: true }),
       expiresAt: issuedAt + this.timeoutMs, tool, args: parsed.data });
     if (request.length > 65536) return failure('INVALID_ARGUMENT', 'Phone request is too large. Shorten the batch or text');
     const result = await new Promise<ToolResult>(resolve => {

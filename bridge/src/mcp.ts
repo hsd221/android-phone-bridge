@@ -16,7 +16,7 @@ const uiInput = toolInputs.phone_ui.safeExtend({
 const mcpInputs = {
   ...toolInputs,
   phone_status: toolInputs.phone_status.safeExtend({
-    compact: compact.describe('false adds permissions, tools, versions, Shizuku and unlock diagnostics.'),
+    compact: compact.describe('false adds permissions, tools, versions, accessibility, Shizuku and unlock diagnostics.'),
   }),
   phone_apps: toolInputs.phone_apps.safeExtend({ compact: compact.describe('true for label/packageName. false adds versions.') }),
   phone_notifications: toolInputs.phone_notifications.safeExtend({

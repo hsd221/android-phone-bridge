@@ -199,6 +199,7 @@ class BridgeService : Service() {
         val id = message.optString("id")
         val tool = message.optString("tool")
         val args = message.getJSONObject("args")
+        val acceptErrorReason = message.opt("acceptErrorReason") == true
         val batch: ToolBatch?
         try {
             gate!!.accept(id, message.getString("deviceId"), message.getInt("protocol"), message.getLong("issuedAt"), message.getLong("expiresAt"))
@@ -206,7 +207,7 @@ class BridgeService : Service() {
             batch = if (tool == "phone_batch") ToolBatch.parse(args) else null
             if (batch == null) prefs.policy().requireTool(tool) else batch.authorize(prefs.policy(), packageName)
         } catch (failure: ToolFailure) {
-            sendResult(webSocket, identity, id, toolError(failure.code, failure.message, step = failure.step))
+            sendResult(webSocket, identity, id, failure.toResult(acceptErrorReason))
             return
         }
         val acceptedEpoch = epoch.get()
@@ -229,7 +230,7 @@ class BridgeService : Service() {
                         if (batch != null) {
                             batch.authorize(prefs.policy(), packageName)
                             batch.checkDeadline(deadline - System.currentTimeMillis())
-                            executeBatch(id, batch, ensure) { operationStarted = true }
+                            executeBatch(id, batch, ensure, acceptErrorReason) { operationStarted = true }
                         } else {
                             operationStarted = tool in BridgeTools.operations
                             val data = if (tool == "phone_file_transfer") {
@@ -247,7 +248,7 @@ class BridgeService : Service() {
                     }
                 }
             } catch (failure: ToolFailure) {
-                toolError(failure.code, failure.message, failure.outcomeUnknown || (batch != null && operationStarted), failure.step)
+                failure.toResult(acceptErrorReason, failure.outcomeUnknown || (batch != null && operationStarted))
             } catch (_: kotlinx.coroutines.TimeoutCancellationException) { toolError("TIMEOUT", getString(R.string.request_timed_out), operationStarted) }
             catch (_: CancellationException) { toolError("CANCELLED", getString(R.string.request_cancelled), operationStarted) }
             catch (_: SecurityException) { toolError("PERMISSION_REQUIRED", getString(R.string.android_permission_denied), operationStarted) }
@@ -262,7 +263,7 @@ class BridgeService : Service() {
         job.start()
     }
 
-    private suspend fun executeBatch(id: String, batch: ToolBatch, ensure: () -> Unit, onOperation: () -> Unit): JSONObject {
+    private suspend fun executeBatch(id: String, batch: ToolBatch, ensure: () -> Unit, acceptErrorReason: Boolean, onOperation: () -> Unit): JSONObject {
         val targets = List(batch.steps.size) { CallTarget() }
         fun finish(index: Int, result: JSONObject?) {
             val step = batch.steps[index]
@@ -270,7 +271,7 @@ class BridgeService : Service() {
             val summary = if (outcome == CallOutcome.FINISHED) callSummary(targets[index], step.tool, step.args) else null
             callNotifications.finish("$id:$index", outcome, summary)
         }
-        return batch.execute(ensure, ::finish) { index, step ->
+        return batch.execute(ensure, ::finish, acceptErrorReason) { index, step ->
             val check = { ensure(); step.authorize(prefs.policy(), packageName) }
             check()
             callNotifications.begin("$id:$index", step.tool, running = true)

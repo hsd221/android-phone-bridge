@@ -354,8 +354,8 @@
     <string name="unlock_window_closed">唤醒窗口已关闭，已停止本地解锁</string>
     <string name="unlocking">正在按手机本地授权解锁…</string>
     <string name="cancel_unlock">取消本次解锁</string>
-    <string name="permission_allowed_connected">已允许，服务已连接</string>
-    <string name="permission_allowed_disconnected">已允许，服务未连接</string>
+    <string name="permission_allowed_connected">已开启，服务已连接</string>
+    <string name="permission_allowed_disconnected">无障碍已开启，服务尚未连接。请稍后重试。若仍未连接，请检查其他自动化工具是否正在运行，或关闭再开启手机工具桥的无障碍服务。</string>
     <string name="permission_denied">未允许</string>
     <string name="location_precise">已允许精确定位</string>
     <string name="location_approximate">已允许大概定位，未允许精确定位</string>
@@ -498,7 +498,9 @@
     <string name="err_screenshot_too_large">请降低 maxDimension 后重新截图</string>
     <string name="err_initial_unlock_required">重启后请先在手机上完成首次解锁</string>
     <string name="err_unlock_retry_blocked">上次自动解锁未确认成功，请在手机本地检查并重新允许尝试</string>
-    <string name="err_accessibility_required">请在系统设置中启用手机工具桥无障碍服务</string>
+    <string name="err_accessibility_required">无障碍服务未开启。请在系统设置中开启「手机工具桥」的无障碍服务。</string>
+    <string name="err_accessibility_unavailable">无障碍服务不可用，无法读取开关状态。请在系统设置中检查「手机工具桥」的无障碍服务。</string>
+    <string name="err_accessibility_interrupted">操作过程中，无障碍服务已断开。请等服务恢复后核对操作结果，再确认是否继续。请勿自动重试。</string>
     <string name="err_current_unlock_required">请在手机上完成当前系统解锁</string>
     <string name="err_local_credential_required">请在手机上解锁；自动输入需要在本机配置 PIN、密码或图案，指纹与人脸由系统处理</string>
     <string name="err_shizuku_disabled">Shizuku 增强已关闭，已停止本地输入</string>

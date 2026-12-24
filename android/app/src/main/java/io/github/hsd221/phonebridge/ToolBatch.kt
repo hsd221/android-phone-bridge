@@ -30,8 +30,12 @@ internal data class BatchStep(val tool: String, val args: JSONObject, val delayM
     }
 }
 
-internal fun toolError(code: String, message: String, unknown: Boolean = false, step: Int? = null): JSONObject =
+internal fun ToolFailure.toResult(acceptErrorReason: Boolean, unknown: Boolean = outcomeUnknown) =
+    toolError(code, message, unknown, step, if (acceptErrorReason) reason else null)
+
+internal fun toolError(code: String, message: String, unknown: Boolean = false, step: Int? = null, reason: String? = null): JSONObject =
     JSONObject().put("ok", false).put("error", JSONObject().put("code", code).put("message", message).apply {
+        if (reason != null) put("reason", reason)
         if (unknown) put("outcomeUnknown", true)
         if (step != null) put("step", step)
     })
@@ -98,6 +102,7 @@ internal class ToolBatch private constructor(val steps: List<BatchStep>, private
     suspend fun execute(
         ensure: () -> Unit,
         finish: (Int, JSONObject?) -> Unit = { _, _ -> },
+        acceptErrorReason: Boolean = true,
         call: suspend (Int, BatchStep) -> JSONObject,
     ): JSONObject {
         var remaining = MAX_BATCH_DATA
@@ -119,7 +124,7 @@ internal class ToolBatch private constructor(val steps: List<BatchStep>, private
                     }
                     JSONObject().put("ok", true).put("data", data)
                 } catch (failure: ToolFailure) {
-                    toolError(failure.code, failure.message, failure.outcomeUnknown)
+                    failure.toResult(acceptErrorReason)
                 } catch (_: TimeoutCancellationException) {
                     currentCoroutineContext().ensureActive()
                     toolError("TIMEOUT", text(R.string.request_timed_out), step.operation)
@@ -151,7 +156,8 @@ internal class ToolBatch private constructor(val steps: List<BatchStep>, private
         val rows = JSONArray(results)
         if (failed < 0) return JSONObject().put("ok", true).put("data", JSONObject().put("results", rows))
         val error = results[failed].getJSONObject("error")
-        return toolError(error.getString("code"), error.getString("message"), error.optBoolean("outcomeUnknown"), failed + 1)
+        return toolError(error.getString("code"), error.getString("message"), error.optBoolean("outcomeUnknown"), failed + 1,
+            error.opt("reason") as? String)
             .apply { getJSONObject("error").put("results", rows) }
     }
 }

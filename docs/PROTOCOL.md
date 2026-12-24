@@ -135,6 +135,7 @@ Authorization: Bearer <phone-token>
 ```
 
 - **时间戳与超时**：毫秒级 Unix 时间戳，默认超时 30 秒（上限 60 秒）。
+- 对支持结构化原因的调用方，Bridge 在请求外层附带 `acceptErrorReason: true`。手机仅在收到此标志时返回可选的 `error.reason`，以兼容严格校验错误字段的旧版 Bridge。MCP 的 HTTP 和 stdio 入口自动启用，直连 `/api/call` 可通过请求头 `X-Phone-Bridge-Error-Reason: 1` 启用。旧版手机仍可只返回错误码和消息。
 - **调度语义**：
   - **串行队列**：手机端最多接收 8 个在途请求。批次占一个槽位，执行期间不穿插其他请求；写操作始终串行，仅同一批次内声明为并行的不同读工具可并发执行。
   - **去重与校验**：手机端记录近期请求 ID 防止重放；真正执行前再次检查权限、暂停标志与 `expiresAt`。
@@ -155,7 +156,7 @@ Authorization: Bearer <phone-token>
 - `phone_file_list` 列出手机或 Bridge 共享目录。指定 `side`（`phone` 或 `bridge`），可选目录 `path`（省略表示根目录）、`limit`（1–100，默认 50）和 `offset`（0–100000，默认 0）。`entries` 包含 `name`、`type`（`file` 或 `directory`）和可为空的 `sizeBytes`。使用 `nextOffset` 翻页，为 null 时已到末页。
 - `phone_file_transfer` 根据 `direction`（`phone_to_bridge` 或 `bridge_to_phone`）、`phonePath` 和 `bridgePath` 复制单个文件。可传 `maxBytes` 进一步降低 `maxFileBytes` 配置的单文件上限（默认 64 MiB）。返回两端路径、方向、实际 `sizeBytes`、小写十六进制 `sha256` 和 `thumbnail`。
 - `phone_unlock`：空参数 `{}`，唤醒并按本机配置尝试解锁。需同时开启 `phone_unlock` 工具、独立解锁授权且未处于暂停；开启全部工具不会开启该授权。PIN、密码和图案不出现在协议字段中。成功返回 `unlocked: true`、`path`（`already_unlocked`、`system`、`local_credential`、`shizuku`）与屏幕状态；Shizuku 在凭据输入开始前不可用可回退无障碍，输入开始后失败不切换路径，也不自动重试。
-- `phone_lock`：空参数 `{}`，通过无障碍 `GLOBAL_ACTION_LOCK_SCREEN` 请求锁屏。默认关闭且不继承旧操作能力组授权，受两级暂停控制；未锁屏时需实际前台及全部可见窗口具备操作授权。系统不支持返回 `ACTION_UNAVAILABLE`，拒绝派发返回 `ACTION_REJECTED`，无障碍未开启返回 `ACCESSIBILITY_UNAVAILABLE`。成功返回 `accepted: true, alreadyLocked, path`（`accessibility` 或已锁屏时 `none` 而不唤醒屏幕）；结果是否生效以 `phone_status.screen` 为准，结果不明时禁止重放。
+- `phone_lock`：空参数 `{}`，通过无障碍 `GLOBAL_ACTION_LOCK_SCREEN` 请求锁屏。默认关闭且不继承旧操作能力组授权，受两级暂停控制；未锁屏时需实际前台及全部可见窗口具备操作授权。系统不支持返回 `ACTION_UNAVAILABLE`，拒绝派发返回 `ACTION_REJECTED`，无障碍服务不可用返回 `ACCESSIBILITY_UNAVAILABLE`。成功返回 `accepted: true, alreadyLocked, path`（`accessibility` 或已锁屏时 `none` 而不唤醒屏幕）；结果是否生效以 `phone_status.screen` 为准，结果不明时禁止重放。
 - `phone_location`：获取经纬度、精度与时间戳。
 - `phone_ui`：读取当前可见窗口的无障碍节点树。保留不可见父容器中的可见子控件，输出 `clickable` 与 `longClickable`，过滤隐藏节点，受节点上限与可见窗口/控件应用授权限制。
 - `phone_screenshot`：截取当前屏幕 PNG，可选择超限时返回 JPEG 缩略图。返回 `base64`、图片与屏幕尺寸，`scaleX`、`scaleY` 按实际输出图计算。
@@ -270,6 +271,19 @@ Authorization: Bearer <phone-token>
 > - `实际 X = round(x / scaleX)`
 > - `实际 Y = round(y / scaleY)`
 
+#### 无障碍服务
+
+手机在线时，`phone_status({"compact":false})` 的 `accessibility` 对象分别报告系统开关 `enabled`（无法读取时为 `null`）、实际连接 `connected` 和当前状态 `state`。原有布尔值 `permissions.accessibility` 与 `accessibility.connected` 一致。顶层 `connected` 只表示 Bridge 在线。旧版手机可能省略 `accessibility`。
+
+| `accessibility.state` | 含义与处理 |
+| --- | --- |
+| `CONNECTED` | 服务已连接，工具仍会检查授权与暂停状态。 |
+| `DISABLED` | 请在系统设置中开启「手机工具桥」的无障碍服务。 |
+| `ENABLED_BUT_DISCONNECTED` | 开关已开启，服务尚未连接。稍后再查，若持续断开，请检查其他自动化工具或关闭再开启服务。 |
+| `SETTING_UNREADABLE` | 服务未连接，也无法读取开关。请在系统设置中检查服务状态。 |
+
+无障碍服务不可用时，`error.code` 保持 `ACCESSIBILITY_UNAVAILABLE`。若调用开始时服务未连接，`error.reason` 对应上表中的三种未连接状态。若调用期间服务断开，`error.reason` 为 `DISCONNECTED_DURING_OPERATION`，可能已生效的操作附带 `outcomeUnknown: true`。批量调用在失败步骤和顶层错误中保留原因。恢复后先核对实际结果并确认是否继续，禁止自动重放。中断原因只属于该次调用。
+
 ---
 
 ## 五、响应、取消与错误体系
@@ -362,7 +376,7 @@ Bridge 超时或调用方中断时会发送取消帧：
 | `THUMBNAIL_UNAVAILABLE` | 图片解码失败或无法生成符合上限的 JPEG。 |
 | `FILE_UNAVAILABLE` / `FILE_CLEANUP_FAILED` | 请检查目录权限、剩余空间及临时文件。 |
 | `MEDIA_UNAVAILABLE` | 媒体 provider 或内容暂不可读。 |
-| `ACCESSIBILITY_UNAVAILABLE` | 无障碍服务未启用或被系统终止。 |
+| `ACCESSIBILITY_UNAVAILABLE` | 无障碍服务不可用或调用中断。参见[无障碍服务](#无障碍服务)中的 `error.reason`。 |
 | `DEVICE_LOCKED` | 设备处于锁屏状态，常规界面工具拒绝访问。 |
 | `USER_UNLOCK_REQUIRED` | 需人工解锁（如重启首解、生物识别、未配置本地凭据或输入框已有内容）。 |
 | `LOCAL_CREDENTIAL_UNAVAILABLE` | 本地凭据无法解密或格式失效，需重新配置。 |

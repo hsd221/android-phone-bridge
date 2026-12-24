@@ -367,8 +367,8 @@
     <string name="unlock_window_closed">The wake window closed; local unlock stopped</string>
     <string name="unlocking">Unlocking with the phone\'s local authorization…</string>
     <string name="cancel_unlock">Cancel this unlock</string>
-    <string name="permission_allowed_connected">Allowed; service connected</string>
-    <string name="permission_allowed_disconnected">Allowed; service not connected</string>
+    <string name="permission_allowed_connected">Enabled and connected</string>
+    <string name="permission_allowed_disconnected">Accessibility is on, but the service is disconnected. Try again shortly. If it stays disconnected, check for other automation tools or turn the Phone Bridge accessibility service off and back on.</string>
     <string name="permission_denied">Not allowed</string>
     <string name="location_precise">Precise location allowed</string>
     <string name="location_approximate">Approximate location allowed; precise location is not</string>
@@ -513,7 +513,9 @@ Go back and reopen this page.</string>
     <string name="err_screenshot_too_large">Lower maxDimension and capture the screenshot again</string>
     <string name="err_initial_unlock_required">After reboot, unlock the phone once before continuing</string>
     <string name="err_unlock_retry_blocked">The previous automatic unlock was not confirmed. Check the credentials on the phone and allow another attempt.</string>
-    <string name="err_accessibility_required">Enable the Phone Bridge accessibility service in system settings</string>
+    <string name="err_accessibility_required">Accessibility is off. Turn on the Phone Bridge accessibility service in system settings.</string>
+    <string name="err_accessibility_unavailable">The accessibility service is unavailable. Phone Bridge could not read its switch setting. Check Accessibility in system settings.</string>
+    <string name="err_accessibility_interrupted">The accessibility service disconnected during the operation. Once it reconnects, check the result and confirm whether to continue. Do not retry automatically.</string>
     <string name="err_current_unlock_required">Unlock the current system screen on the phone</string>
     <string name="err_local_credential_required">Unlock the phone and configure a local PIN, password, or pattern for automatic input. Fingerprint and face unlock are handled by Android.</string>
     <string name="err_shizuku_disabled">Shizuku enhancement was disabled; local input stopped</string>

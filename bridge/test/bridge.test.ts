@@ -600,6 +600,46 @@ test('closing an HTTP MCP batch cancels its single in-flight phone request', asy
   } finally { await f.close(); }
 });
 
+test('accessibility reasons survive MCP and stdio calls without breaking legacy peers', async () => {
+  const f = await fixture(3000);
+  const http = new Client({ name: 'accessibility-http', version: '1' });
+  const stdio = new Client({ name: 'accessibility-stdio', version: '1' });
+  try {
+    const ws = await f.connect((await f.pair()).token);
+    const legacy = { code: 'ACCESSIBILITY_UNAVAILABLE', message: 'Service unavailable' };
+    const unavailable = { ...legacy, reason: 'ENABLED_BUT_DISCONNECTED' };
+    const interrupted = { ...legacy, reason: 'DISCONNECTED_DURING_OPERATION', outcomeUnknown: true };
+    const batch = { ok: false, error: { ...interrupted, step: 1, results: [{ ok: false, error: interrupted }] } };
+    const requests: string[] = [];
+    let oldPhone = false;
+    ws.on('message', raw => {
+      const req = JSON.parse(raw.toString());
+      requests.push(req.tool);
+      const result = req.tool === 'phone_batch' ? batch :
+        { ok: false, error: oldPhone || !req.acceptErrorReason ? legacy : unavailable };
+      ws.send(JSON.stringify({ type: 'result', deviceId: f.deviceId, id: req.id, result }));
+    });
+    const configPath = join(f.config.stateFile, '..', 'config.json');
+    await writeFile(configPath, JSON.stringify({ ...f.config, port: Number(new URL(f.base).port), publicUrl: f.base }));
+    await http.connect(new StreamableHTTPClientTransport(new URL(f.base + '/mcp'), { requestInit: { headers: f.auth } }));
+    await stdio.connect(new StdioClientTransport({ command: process.execPath,
+      args: ['--import', 'tsx', 'bridge/src/cli.ts', 'mcp', '--config', configPath] }));
+    const call = async (client: Client, name: string, args = {}) => {
+      const reply = await client.callTool({ name, arguments: args });
+      assert.equal(reply.isError, true);
+      return JSON.parse((reply.content as { text: string }[])[0]!.text);
+    };
+    for (const client of [http, stdio]) {
+      assert.deepEqual(await call(client, 'phone_ui'), { ok: false, error: unavailable });
+      assert.deepEqual(await call(client, 'phone_batch', { steps: [{ tool: 'phone_key', args: { key: 'BACK' } }] }), batch);
+    }
+    assert.deepEqual(await f.call('phone_ui'), { ok: false, error: legacy });
+    oldPhone = true;
+    assert.deepEqual(await call(http, 'phone_ui'), { ok: false, error: legacy });
+    assert.deepEqual(requests, ['phone_ui', 'phone_batch', 'phone_ui', 'phone_batch', 'phone_ui', 'phone_ui']);
+  } finally { await http.close(); await stdio.close(); await f.close(); }
+});
+
 test('parallel reads retain order and status detail, malformed action receipts are uncertain', async () => {
   const f = await fixture();
   try {

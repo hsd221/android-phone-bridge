@@ -3,6 +3,7 @@ package io.github.hsd221.phonebridge
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.app.KeyguardManager
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
@@ -30,14 +31,31 @@ class PhoneAccessibilityService : AccessibilityService() {
     private var snapshotEpoch = -1L
     private var snapshotWindow = -1
     private val paths = mutableMapOf<String, List<Int>>()
-    override fun onServiceConnected() { instance = this }
+    internal lateinit var session: AccessibilitySession
+        private set
+
+    override fun onServiceConnected() {
+        instance?.disconnect()
+        session = AccessibilitySession()
+        instance = this
+    }
+    private fun disconnect() {
+        if (instance !== this) return
+        instance = null
+        invalidate()
+        session.disconnect()
+    }
+    override fun onUnbind(intent: Intent): Boolean {
+        disconnect()
+        return super.onUnbind(intent)
+    }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) invalidate()
         else if (event.windowId == snapshotWindow) { uiEpoch++; paths.clear(); snapshotEpoch = -1 }
     }
     override fun onInterrupt() { invalidate() }
-    override fun onDestroy() { instance = null; invalidate(); super.onDestroy() }
+    override fun onDestroy() { disconnect(); super.onDestroy() }
     fun invalidate() { uiEpoch++; windowEpoch++; paths.clear(); snapshotEpoch = -1 }
 
     private fun authorizePackage(name: String, operation: Boolean, source: String? = null, policy: AccessPolicy = prefs.policy()) {

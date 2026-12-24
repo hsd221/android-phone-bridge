@@ -80,7 +80,7 @@ class LocalUnlocker internal constructor(
             activity?.ensureNotCancelled()
             val original = accessibilityInfo?.first
             if (original != null && PhoneAccessibilityService.instance !== original) {
-                throw ToolFailure("ACCESSIBILITY_UNAVAILABLE", text(R.string.err_accessibility_required))
+                throw AccessibilityState.DISCONNECTED_DURING_OPERATION.failure(outcomeUnknown = true)
             }
         }
         checkAccess()
@@ -94,8 +94,7 @@ class LocalUnlocker internal constructor(
             if (keyguard.isKeyguardLocked && store.retryBlocked) {
                 throw ToolFailure("UNLOCK_RETRY_BLOCKED", text(R.string.err_unlock_retry_blocked))
             }
-            val accessibility = PhoneAccessibilityService.instance
-                ?: throw ToolFailure("ACCESSIBILITY_UNAVAILABLE", text(R.string.err_accessibility_required))
+            val accessibility = requireAccessibility(context)
             accessibilityInfo = accessibility to accessibility.serviceInfo.flags
             accessibility.serviceInfo = accessibility.serviceInfo.apply {
                 flags = flags or AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
@@ -177,9 +176,9 @@ class LocalUnlocker internal constructor(
             throw ToolFailure("UNLOCK_FAILED", text(R.string.err_unlock_unconfirmed), true)
         } catch (failure: ToolFailure) {
             UnlockDiagnostics.finish(failure.code)
-            throw if (attempted && !failure.outcomeUnknown) ToolFailure(failure.code, failure.message, true) else failure
+            throw if (attempted) failure.withUnknownOutcome() else failure
         } catch (failure: CancellationException) {
-            UnlockDiagnostics.finish("CANCELLED")
+            UnlockDiagnostics.finish(if (failure is AccessibilityDisconnected) "ACCESSIBILITY_UNAVAILABLE" else "CANCELLED")
             throw failure
         } catch (failure: Exception) {
             UnlockDiagnostics.finish("EXECUTION_FAILED")

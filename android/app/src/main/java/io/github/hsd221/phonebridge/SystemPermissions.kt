@@ -1,16 +1,13 @@
 package io.github.hsd221.phonebridge
 
 import android.Manifest
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.ActivityManager
 import android.app.NotificationManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.Build
 import android.os.PowerManager
-import android.view.accessibility.AccessibilityManager
 
 data class PermissionState(val description: String, val allowed: Boolean? = null)
 
@@ -18,11 +15,7 @@ data class PermissionState(val description: String, val allowed: Boolean? = null
 object SystemPermissions {
     fun read(context: Context): Map<String, PermissionState> {
         fun granted(permission: String) = context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
-        val enabledService = context.getSystemService(AccessibilityManager::class.java)
-            .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any {
-                val service = it.resolveInfo.serviceInfo
-                ComponentName(service.packageName, service.name) == ComponentName(context, PhoneAccessibilityService::class.java)
-            }
+        val accessibility = AccessibilityStatus.read(context)
         val fine = granted(Manifest.permission.ACCESS_FINE_LOCATION)
         val coarse = granted(Manifest.permission.ACCESS_COARSE_LOCATION)
         val background = granted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
@@ -35,11 +28,7 @@ object SystemPermissions {
         val backgroundRestricted = context.getSystemService(ActivityManager::class.java).isBackgroundRestricted
         val shizuku = ShizukuSupport(context).status()
         return mapOf(
-            "accessibility" to PermissionState(when {
-                PhoneAccessibilityService.instance != null -> context.getString(R.string.permission_allowed_connected)
-                enabledService -> context.getString(R.string.permission_allowed_disconnected)
-                else -> context.getString(R.string.permission_denied)
-            }, enabledService && PhoneAccessibilityService.instance != null),
+            "accessibility" to PermissionState(context.getString(accessibility.messageId), accessibility.connected),
             "location" to PermissionState(when {
                 fine -> context.getString(R.string.location_precise)
                 coarse -> context.getString(R.string.location_approximate)

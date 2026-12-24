@@ -169,7 +169,10 @@ export const toolDescriptions: Record<ToolName, string> = {
   phone_key: 'packageName checks foreground. All windows need operation access. ENTER may submit.',
   phone_batch: 'Combine steps or delay one call. Share packageName. Sequence stops on error. Parallel reads only, no repeated tools or delayMs. After phone_ui/actions use target, never nodeId. One phone_screenshot or phone_media_read max. Never replay.',
 };
-const errorFields = { code: z.string().max(80), message: z.string().max(1000), outcomeUnknown: z.boolean().optional() };
+const errorFields = {
+  code: z.string().max(80), message: z.string().max(1000), outcomeUnknown: z.boolean().optional(),
+  reason: z.enum(['DISABLED', 'ENABLED_BUT_DISCONNECTED', 'SETTING_UNREADABLE', 'DISCONNECTED_DURING_OPERATION']).optional(),
+};
 const success = z.object({ ok: z.literal(true), data: z.unknown() }).strict();
 const batchResults = z.object({ results: z.array(z.discriminatedUnion('ok', [
   success.extend({ data: z.record(z.string(), z.unknown()) }), z.object({ ok: z.literal(false), error: z.object(errorFields).strict() }).strict(),
