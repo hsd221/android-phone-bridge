@@ -210,6 +210,22 @@ class DesignImprovementsTest {
         note("PASS: interrupted gesture, enabled but disconnected service, and recovery with Bridge online.")
     }
 
+    private fun screenshotAfterRecovery(args: JSONObject): JSONObject {
+        val maxAttempts = 5
+        for (attempt in 1..maxAttempts) {
+            ui()
+            val result = mcp("phone_screenshot", args)
+            if (result.optBoolean("ok")) return result.getJSONObject("data")
+            val failure = result.getJSONObject("error")
+            assertFalse(result.toString(), failure.optBoolean("outcomeUnknown"))
+            assertEquals(result.toString(), "UI_CHANGED", failure.getString("code"))
+            // Rebinding accessibility or a transient system window update can discard a capture before return.
+            note("Retrying phone_screenshot after transient UI_CHANGED ($attempt/$maxAttempts): $failure")
+            if (attempt < maxAttempts) Thread.sleep(1000)
+        }
+        throw AssertionError("Window never stabilized for phone_screenshot after accessibility recovery")
+    }
+
     private suspend fun lockScreenAndPolicy() {
         val keyguard = context.getSystemService(KeyguardManager::class.java)
         val power = context.getSystemService(PowerManager::class.java)
@@ -416,8 +432,7 @@ class DesignImprovementsTest {
             fixtureStatus("coordinate clicked")
             note("PASS: coordinate duration distinguishes long press from ordinary click.")
             accessibilityInterruption(point)
-            ui()
-            val screenshot = ok("phone_screenshot", JSONObject().put("maxDimension", 720))
+            val screenshot = screenshotAfterRecovery(JSONObject().put("maxDimension", 720))
             assertEquals(screenshot.getInt("width").toDouble() / screenshot.getInt("displayWidth"), screenshot.getDouble("scaleX"), 1e-12)
             assertEquals(screenshot.getInt("height").toDouble() / screenshot.getInt("displayHeight"), screenshot.getDouble("scaleY"), 1e-12)
             assertTrue(screenshot.getDouble("scaleX") in 0.0..1.0)
