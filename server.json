@@ -1,0 +1,20 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.hsd221/android-phone-bridge",
+  "title": "Android Phone Bridge",
+  "description": "Self-hosted, no-root MCP bridge for Android 11+ over Wi-Fi or cellular with per-app permissions.",
+  "websiteUrl": "https://github.com/hsd221/android-phone-bridge",
+  "repository": {
+    "url": "https://github.com/hsd221/android-phone-bridge",
+    "source": "github",
+    "id": "1435913913"
+  },
+  "version": "0.4.1",
+  "icons": [
+    {
+      "src": "https://raw.githubusercontent.com/hsd221/android-phone-bridge/v0.4.1/docs/assets/logo.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": ["any"]
+    }
+  ]
+}
