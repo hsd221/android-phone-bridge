@@ -1,13 +1,38 @@
 {
   "name": "android-phone-bridge",
   "version": "0.4.1",
-  "private": true,
+  "mcpName": "io.github.hsd221/android-phone-bridge",
   "type": "module",
   "description": "Self-hosted MCP bridge for an Android phone",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hsd221/android-phone-bridge.git"
+  },
+  "homepage": "https://github.com/hsd221/android-phone-bridge#readme",
+  "bugs": {
+    "url": "https://github.com/hsd221/android-phone-bridge/issues"
+  },
+  "keywords": [
+    "mcp",
+    "android",
+    "model-context-protocol",
+    "bridge",
+    "accessibility",
+    "automation",
+    "self-hosted"
+  ],
+  "files": [
+    "dist/*.js",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
   "engines": { "node": ">=22" },
   "bin": { "phone-bridge": "dist/cli.js" },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "prepack": "npm run build",
     "package:binary": "node scripts/package-binary.mjs",
     "check": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
     "test": "tsx --test bridge/test/*.test.ts",

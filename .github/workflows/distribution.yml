@@ -271,8 +271,46 @@ jobs:
             ARGS+=(--notes "$PREPEND_NOTES")
           fi
           gh release create "${ARGS[@]}"
+  npm:
+    needs: [release]
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Verify stable release tag matches package.json
+        env:
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Expected stable release tag vX.Y.Z, got $TAG"
+            exit 1
+          fi
+          VERSION=$(node -p "require('./package.json').version")
+          if [ "$VERSION" != "${TAG#v}" ]; then
+            echo "::error::package.json version ($VERSION) does not match tag (${TAG#v})"
+            exit 1
+          fi
+      - name: Upgrade npm CLI for Trusted Publishing
+        run: npm install -g npm@latest
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - name: Verify tarball contents exclude local and build artifacts
+        run: npm pack --dry-run
+      - name: Publish to npm via Trusted Publishing (OIDC)
+        run: npm publish
   mcp-registry:
-    needs: [container, release]
+    needs: [container, release, npm]
     if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
     runs-on: ubuntu-latest
     environment: release
@@ -300,14 +338,17 @@ jobs:
             throw new Error(`Expected stable release tag vX.Y.Z, got: ${tag}`);
           }
           const version = tag.slice(1);
-          const pkgVersion = JSON.parse(readFileSync('package.json', 'utf8')).version;
-          if (pkgVersion !== version) {
-            throw new Error(`package.json version (${pkgVersion}) does not match tag (${version})`);
+          const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
+          if (pkg.version !== version) {
+            throw new Error(`package.json version (${pkg.version}) does not match tag (${version})`);
           }
           const repo = (process.env.GITHUB_REPOSITORY || '').toLowerCase();
           if (!repo) throw new Error('Missing GITHUB_REPOSITORY');
 
           const server = JSON.parse(readFileSync('server.json', 'utf8'));
+          if (pkg.mcpName !== server.name) {
+            throw new Error(`package.json mcpName (${pkg.mcpName}) does not match server.json name (${server.name})`);
+          }
           server.version = version;
           server.icons = [
             {
@@ -317,6 +358,28 @@ jobs:
             },
           ];
           server.packages = [
+            {
+              registryType: 'npm',
+              registryBaseUrl: 'https://registry.npmjs.org',
+              identifier: pkg.name,
+              version,
+              transport: {
+                type: 'stdio',
+              },
+              packageArguments: [
+                {
+                  type: 'positional',
+                  value: 'mcp',
+                },
+                {
+                  type: 'named',
+                  name: '--config',
+                  valueHint: 'config_path',
+                  description: 'Path to bridge.config.json created by phone-bridge init.',
+                  isRequired: true,
+                },
+              ],
+            },
             {
               registryType: 'oci',
               identifier: `ghcr.io/${repo}:${version}`,
@@ -418,6 +481,42 @@ jobs:
           rm -f "$archive" "$archive.sigstore.json"
       - name: Validate release server.json
         run: '"${{ runner.temp }}/mcp-publisher" validate "${{ runner.temp }}/server.json"'
+      - name: Wait for npm version to become visible
+        timeout-minutes: 10
+        env:
+          SERVER_JSON_PATH: ${{ runner.temp }}/server.json
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+          import { setTimeout as sleep } from 'node:timers/promises';
+
+          const server = JSON.parse(readFileSync(process.env.SERVER_JSON_PATH, 'utf8'));
+          const npm = 'https://registry.npmjs.org';
+          for (const { registryType, identifier, version, registryBaseUrl } of server.packages ?? []) {
+            if (registryType !== 'npm') continue;
+            if (registryBaseUrl && registryBaseUrl !== npm) throw new Error('Expected public npm');
+            if (!identifier || !version) throw new Error('Missing npm package name or version');
+            const url = `${npm}/${encodeURIComponent(identifier)}/${encodeURIComponent(version)}`;
+            console.log('Checking', url);
+            while (true) {
+              const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(10000) });
+              if (res.status === 404) {
+                await res.body?.cancel();
+                await sleep(15000);
+                continue;
+              }
+              if (!res.ok) throw new Error(`npm returned HTTP ${res.status}`);
+              const meta = await res.json();
+              if (meta.name !== identifier || meta.version !== version) {
+                throw new Error('Expected an exact npm release');
+              }
+              if (meta.mcpName !== server.name) {
+                throw new Error(`Expected npm mcpName=${server.name}, got ${meta.mcpName ?? '<missing>'}`);
+              }
+              break;
+            }
+          }
+          JS
       - name: Authenticate to MCP Registry via GitHub OIDC
         run: '"${{ runner.temp }}/mcp-publisher" login github-oidc'
       - name: Publish to MCP Registry
