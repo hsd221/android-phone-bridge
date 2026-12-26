@@ -9,6 +9,7 @@
 **简体中文** | [English](README.md)
 
 [![Release](https://img.shields.io/github/v/release/hsd221/android-phone-bridge?style=flat-square&label=Release)](https://github.com/hsd221/android-phone-bridge/releases/latest)
+[![npm](https://img.shields.io/npm/v/android-phone-bridge?style=flat-square&label=npm)](https://www.npmjs.com/package/android-phone-bridge)
 [![CI](https://img.shields.io/github/actions/workflow/status/hsd221/android-phone-bridge/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/hsd221/android-phone-bridge/actions)
 [![Android](https://img.shields.io/badge/Android-11%2B%20(API%2030%2B)-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/hsd221/android-phone-bridge/releases/latest)
 [![License](https://img.shields.io/github/license/hsd221/android-phone-bridge?style=flat-square)](LICENSE)
@@ -66,6 +67,15 @@
 
 ### 1. 启动 Bridge 并生成配对码
 
+**最快试跑：`npx`（Node.js 22+，无需 clone、手动下载或 Docker）**：
+
+```sh
+npx -y android-phone-bridge init --config bridge.config.json --public-url http://<局域网IP>:8787 --host 0.0.0.0 --allow-insecure-lan
+npx -y android-phone-bridge serve --config bridge.config.json
+# 在第二个终端生成二维码与一次性配对码
+npx -y android-phone-bridge pair --config bridge.config.json
+```
+
 **Docker Compose（GHCR 预构建镜像，公网 HTTPS 长期部署）**：
 
 ```sh
@@ -77,20 +87,16 @@ docker compose pull && docker compose up -d --no-build
 docker compose exec bridge node /app/dist/cli.js pair
 ```
 
-**单文件程序（局域网最速试跑——无需 Docker、Node.js 或域名）**：
-
-从 [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases/latest) 下载 `phone-bridge-<版本>-linux-x64`、`linux-arm64` 或 `windows-x64.exe` 并对照页面显示的 SHA-256 摘要校验，Linux 需先添加可执行权限 `chmod +x`：
-
-```sh
-./phone-bridge init --config bridge.config.json --public-url http://<局域网IP>:8787 --host 0.0.0.0 --allow-insecure-lan
-./phone-bridge serve --config bridge.config.json
-# 在第二个终端生成二维码与一次性配对码
-./phone-bridge pair --config bridge.config.json
-```
-
 <details>
-<summary>其他部署方式：本地 Docker 构建 / Node.js 22+ 源码</summary>
+<summary>其他部署方式：单文件程序（无需 Node.js / Docker）/ 本地 Docker 构建 / 源码</summary>
 
+- **单文件程序**（无需 Docker、Node.js 或域名）：从 [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases/latest) 下载 `phone-bridge-<版本>-linux-x64`、`linux-arm64` 或 `windows-x64.exe` 并对照页面显示的 SHA-256 摘要校验，Linux 需先添加可执行权限 `chmod +x`：
+  ```sh
+  ./phone-bridge init --config bridge.config.json --public-url http://<局域网IP>:8787 --host 0.0.0.0 --allow-insecure-lan
+  ./phone-bridge serve --config bridge.config.json
+  # 在第二个终端生成二维码与一次性配对码
+  ./phone-bridge pair --config bridge.config.json
+  ```
 - **本地 Docker 源码构建**：编辑 `.env` 中的 `BRIDGE_PUBLIC_URL` 后执行 `docker compose up -d --build`。
 - **源码运行**（`npm ci && npm run build`）：
   ```sh
@@ -130,7 +136,7 @@ docker compose exec bridge node /app/dist/cli.js pair
 }
 ```
 
-> 支持 Streamable HTTP 的客户端（如 Cursor、Claude Code、VS Code）可直接使用上方配置，局域网试跑将地址改为 `http://<局域网IP>:8787/mcp`。仅支持本地 `stdio` 的客户端（如 Claude Desktop）可使用 `phone-bridge mcp --config ...`、`node /path/to/dist/cli.js mcp --config ...` 或 `docker compose exec -T bridge node /app/dist/cli.js mcp`，详见 [部署指南](docs/DEPLOYMENT.md)。
+> 支持 Streamable HTTP 的客户端（如 Cursor、Claude Code、VS Code）可直接使用上方配置，局域网试跑将地址改为 `http://<局域网IP>:8787/mcp`。仅支持本地 `stdio` 的客户端（如 Claude Desktop）可使用 `npx -y android-phone-bridge mcp --config ...`、`phone-bridge mcp --config ...`、`node /path/to/dist/cli.js mcp --config ...` 或 `docker compose exec -T bridge node /app/dist/cli.js mcp`，详见 [部署指南](docs/DEPLOYMENT.md)。
 
 ---
 

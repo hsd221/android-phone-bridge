@@ -9,6 +9,7 @@
 **English** | [简体中文](README.zh-CN.md)
 
 [![Release](https://img.shields.io/github/v/release/hsd221/android-phone-bridge?style=flat-square&label=Release)](https://github.com/hsd221/android-phone-bridge/releases/latest)
+[![npm](https://img.shields.io/npm/v/android-phone-bridge?style=flat-square&label=npm)](https://www.npmjs.com/package/android-phone-bridge)
 [![CI](https://img.shields.io/github/actions/workflow/status/hsd221/android-phone-bridge/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/hsd221/android-phone-bridge/actions)
 [![Android](https://img.shields.io/badge/Android-11%2B%20(API%2030%2B)-3DDC84?style=flat-square&logo=android&logoColor=white)](https://github.com/hsd221/android-phone-bridge/releases/latest)
 [![License](https://img.shields.io/github/license/hsd221/android-phone-bridge?style=flat-square)](LICENSE)
@@ -65,6 +66,15 @@ Across **75 fully paired tasks** (AndroidWorld `seed=30`: 45 + AndroidLab: 30; 3
 
 ### 1. Start the Bridge and generate a pairing code
 
+**Fastest trial via `npx` (Node.js 22+ — no clone, download, or Docker needed)**:
+
+```sh
+npx -y android-phone-bridge init --config bridge.config.json --public-url http://<LAN_IP>:8787 --host 0.0.0.0 --allow-insecure-lan
+npx -y android-phone-bridge serve --config bridge.config.json
+# In a second terminal
+npx -y android-phone-bridge pair --config bridge.config.json
+```
+
 **Docker Compose (prebuilt GHCR image, always-on HTTPS deployment)**:
 
 ```sh
@@ -76,20 +86,16 @@ docker compose pull && docker compose up -d --no-build
 docker compose exec bridge node /app/dist/cli.js pair
 ```
 
-**Standalone executable (fastest local Wi-Fi trial — no Docker, Node.js, or domain needed)**:
-
-Download `phone-bridge-<version>-linux-x64`, `linux-arm64`, or `windows-x64.exe` from [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases/latest) and verify it against the SHA-256 digest shown on the release page. On Linux, run `chmod +x` on the downloaded file first:
-
-```sh
-./phone-bridge init --config bridge.config.json --public-url http://<LAN_IP>:8787 --host 0.0.0.0 --allow-insecure-lan
-./phone-bridge serve --config bridge.config.json
-# In a second terminal
-./phone-bridge pair --config bridge.config.json
-```
-
 <details>
-<summary>Other options: local Docker build / Node.js 22+ source</summary>
+<summary>Other options: standalone executable (no Node.js/Docker) / local Docker build / source</summary>
 
+- **Standalone executable** (no Docker, Node.js, or domain needed): Download `phone-bridge-<version>-linux-x64`, `linux-arm64`, or `windows-x64.exe` from [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases/latest) and verify it against the SHA-256 digest shown on the release page. On Linux, run `chmod +x` on the downloaded file first:
+  ```sh
+  ./phone-bridge init --config bridge.config.json --public-url http://<LAN_IP>:8787 --host 0.0.0.0 --allow-insecure-lan
+  ./phone-bridge serve --config bridge.config.json
+  # In a second terminal
+  ./phone-bridge pair --config bridge.config.json
+  ```
 - **Local Docker source build**: After editing `BRIDGE_PUBLIC_URL` in `.env`, run `docker compose up -d --build`.
 - **Node.js 22+ source** (`npm ci && npm run build`):
   ```sh
@@ -129,7 +135,7 @@ Read `harnessToken` from `bridge.config.json`. With Docker Compose, print it via
 }
 ```
 
-> Streamable HTTP works directly in clients such as Cursor, Claude Code, and VS Code; replace the URL with `http://<LAN_IP>:8787/mcp` for local Wi-Fi testing. Local `stdio`-only clients such as Claude Desktop can use `phone-bridge mcp --config ...`, `node /path/to/dist/cli.js mcp --config ...`, or `docker compose exec -T bridge node /app/dist/cli.js mcp`. See the [Deployment Guide](docs/DEPLOYMENT-EN.md).
+> Streamable HTTP works directly in clients such as Cursor, Claude Code, and VS Code; replace the URL with `http://<LAN_IP>:8787/mcp` for local Wi-Fi testing. Local `stdio`-only clients such as Claude Desktop can use `npx -y android-phone-bridge mcp --config ...`, `phone-bridge mcp --config ...`, `node /path/to/dist/cli.js mcp --config ...`, or `docker compose exec -T bridge node /app/dist/cli.js mcp`. See the [Deployment Guide](docs/DEPLOYMENT-EN.md).
 
 ---
 
