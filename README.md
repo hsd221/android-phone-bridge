@@ -285,6 +285,18 @@ Set `maxBytes` per call. Add `"onOversize": "thumbnail"` to have the phone send 
 
 ---
 
+## Disclaimer
+
+This project (including the Bridge, Android client, documentation, and release artifacts) is provided “as is” solely as a connection tool. The developers do not host or control the Bridge or AI services you connect. After pairing, their requests can only read information and control your phone within the permissions you grant. AI may misunderstand instructions, send the wrong message, delete files by mistake, or take unintended actions, which can expose private information or cause data or financial loss.
+
+Pair only with a Bridge you trust and grant only the minimum permissions you need. Use this project lawfully only on your own devices or devices you are authorized to access. Comply with applicable laws and the terms of service of the apps you control, and do not use it for unauthorized access, harassment, fraud, or other unlawful purposes. If anything looks wrong, you can pause all access at any time from the notification or the **Access** tab.
+
+The developers do not guarantee uninterrupted, error-free operation or compatibility with all devices and apps. You are solely responsible for all direct and indirect consequences and losses resulting from downloading, installing, deploying, or using this project and any actions you authorize, including privacy leaks, data or financial loss, device issues, third-party restrictions, or account suspensions. To the maximum extent permitted by applicable law, the developers disclaim all warranties, express or implied, and accept no liability.
+
+By using this project, you confirm that you have read, understood, and agree to these terms and responsibilities. If you do not agree, stop using it and remove or uninstall all related components.
+
+---
+
 <div align="center">
 
 Licensed under [Apache License 2.0](LICENSE) · Featured as [Emerging in Awesome AI Agents](https://github.com/NipunaRanasinghe/awesome-ai-agents/blob/main/EMERGING.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · Star the repository if you find it useful
