@@ -11,6 +11,8 @@ import java.util.IdentityHashMap
 /** Replaces the loader before onResume; no production hook and no public network in instrumentation. */
 class AppUpdateFixture : ExternalResource(), Application.ActivityLifecycleCallbacks {
     internal var requestFactory: (() -> UpdateCheckRequest)? = null
+    internal var acknowledgeDisclaimer = true
+    internal var afterResume: ((MainActivity) -> Unit)? = null
     private val injected = Collections.newSetFromMap(IdentityHashMap<UpdateCheckRequest, Boolean>())
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private val application get() = instrumentation.targetContext.applicationContext as Application
@@ -24,11 +26,14 @@ class AppUpdateFixture : ExternalResource(), Application.ActivityLifecycleCallba
             application.unregisterActivityLifecycleCallbacks(this)
             injected.clear()
             requestFactory = null
+            afterResume = null
         }
     }
 
     override fun onActivityPostCreated(activity: Activity, savedInstanceState: Bundle?) {
         if (activity !is MainActivity) return
+        // 除首次启动和声明更新用例外，界面测试都从已读状态开始。
+        if (acknowledgeDisclaimer) check(Disclaimer(activity).acknowledge())
         val field = MainActivity::class.java.getDeclaredField("updateCheckRequest").apply { isAccessible = true }
         val original = field.get(activity) as UpdateCheckRequest
         if (original in injected) return // Retained requests must survive rotation with their generation.
@@ -43,6 +48,9 @@ class AppUpdateFixture : ExternalResource(), Application.ActivityLifecycleCallba
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
     override fun onActivityStarted(activity: Activity) = Unit
     override fun onActivityResumed(activity: Activity) = Unit
+    override fun onActivityPostResumed(activity: Activity) {
+        if (activity is MainActivity) afterResume?.invoke(activity)
+    }
     override fun onActivityPaused(activity: Activity) = Unit
     override fun onActivityStopped(activity: Activity) = Unit
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit

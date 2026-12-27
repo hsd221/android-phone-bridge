@@ -16,6 +16,7 @@
     <item type="id" name="download_update" />
     <item type="id" name="update_notes" />
     <item type="id" name="open_releases" />
+    <item type="id" name="open_disclaimer" />
     <item type="id" name="manage_unlock" />
     <item type="id" name="unlock_enabled" />
     <item type="id" name="unlock_status" />

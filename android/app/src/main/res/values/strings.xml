@@ -225,6 +225,10 @@
     <string name="shizuku_enhancement_detail">可用时在应用权限页补充隐藏应用，并优先用于已授权的启动、输入、本地解锁和未锁屏时的剪贴板读取。</string>
     <string name="authorization_failed">授权失败</string>
     <string name="app_version_footer">手机工具桥 %1$s · Android %2$s</string>
+    <string name="disclaimer_title">免责声明</string>
+    <string name="disclaimer_message">本应用仅作为连接工具，按“现状”提供，开发者不托管、不控制你所连接的 Bridge 或 AI 服务。配对后，来自它们的请求仅可在你授权的范围内读取信息、操作手机。AI 可能误解指令、误发消息、误删文件或执行非预期操作，从而导致隐私泄露、数据丢失或财产损失。\n\n请仅连接可信的 Bridge，并按需授予最小权限。请仅在本人或已获明确授权的设备上合法使用本应用，遵守当地法律法规及目标应用的服务条款，不得用于未授权访问、骚扰、欺诈或其他违法违规用途。发现异常时，可随时在通知栏或“访问”页暂停全部访问。\n\n开发者不保证本应用持续可用、无错误或兼容所有系统与应用。使用本应用及其授权操作产生的一切直接或间接后果与损失（包括隐私泄露、数据丢失、财产损失、设备异常、第三方服务限制或账号封禁等），均由你自行承担。在适用法律允许的最大范围内，开发者不提供任何明示或默示担保，也不承担任何责任。\n\n点击“同意并继续”或继续使用本应用，即表示你已阅读、理解并同意上述全部内容及责任划分；如不同意，请停止使用并自行卸载本应用。</string>
+    <string name="disclaimer_acknowledge">同意并继续</string>
+    <string name="wait_three_seconds">%1$s（3 秒）</string>
     <string name="checking_updates">正在检查更新…</string>
     <string name="new_version">发现新版本 %1$s</string>
     <string name="up_to_date">已是最新版本</string>
@@ -276,8 +280,9 @@
     <string name="mode_blocklist">黑名单</string>
     <string name="mode_yolo">YOLO 全部放开</string>
     <string name="confirm_allowlist">恢复白名单中保存的读取和操作设置。未授权的应用默认禁止，黑名单设置会保留。</string>
-    <string name="confirm_blocklist">除黑名单限制的项目外，AI 可以读取和操作所有应用，包括隐藏和新装应用。银行、聊天和通知内容可能暴露。\n\n白名单会保留但暂不生效。工具开关、系统权限和暂停状态保持不变。</string>
-    <string name="confirm_yolo">AI 可以读取和操作所有应用，包括黑名单中的应用、隐藏应用和以后安装的应用。银行、聊天和通知内容可能暴露，AI 也可能代你执行操作。\n\n两份名单会保留但暂不生效。工具开关、系统权限和暂停状态保持不变。</string>
+    <string name="confirm_blocklist">除黑名单限制的应用外，AI 可以读取和操作所有应用，包括隐藏应用和新装应用。银行、聊天记录和通知等敏感内容可能暴露，AI 也可能执行非预期操作。\n\n白名单会保留但暂不生效；工具开关、系统权限和暂停状态保持不变。</string>
+    <string name="confirm_yolo">AI 可以读取和操作所有应用，包括黑名单中的应用、隐藏应用以及新装应用。银行、聊天记录和通知等敏感内容可能暴露，AI 也可能代你执行操作或误操作。\n\n白名单和黑名单都会保留但暂不生效；工具开关、系统权限和暂停状态保持不变。</string>
+    <string name="mode_disclaimer">此模式为你主动开启的高风险授权，可能放大误操作和隐私泄露的影响。由此产生的一切直接或间接后果与损失，均由你自行承担；在适用法律允许的最大范围内，开发者不承担任何责任。</string>
     <string name="switch_mode">确认切换</string>
     <string name="mode_saved">已切换为%1$s</string>
     <plurals name="block_selected"><item quantity="other">同时禁止读取和操作已选的 %1$d 个应用</item></plurals>

@@ -82,6 +82,8 @@ class MainActivity : Activity() {
     private lateinit var updateNotes: TextView
     private lateinit var checkUpdatesButton: Button
     private lateinit var downloadUpdateButton: Button
+    private val disclaimer by lazy { Disclaimer(this) }
+    private var disclaimerDialog: AlertDialog? = null
     private var updateDialog: AlertDialog? = null
     private var updateDialogTag: String? = null
     private var resumed = false
@@ -109,6 +111,7 @@ class MainActivity : Activity() {
     override fun onRetainNonConfigurationInstance(): Any = RetainedRequests(pairingRequest, updateCheckRequest)
     override fun onResume() {
         super.onResume(); resumed = true; BridgeService.activityVisible = true
+        if (!disclaimer.acknowledged) showDisclaimer(required = true)
         requestNotificationAfterPairing()
         if (prefs.identity != null || prefs.pendingRevocation != null) BridgeService.start(this)
         refresh?.cancel()
@@ -120,6 +123,7 @@ class MainActivity : Activity() {
     override fun onStop() { updateDialog?.dismiss(); super.onStop() }
     override fun onDestroy() {
         pairingRequest.changed = null; updateCheckRequest.changed = null
+        disclaimerDialog?.setOnDismissListener(null); disclaimerDialog?.dismiss(); disclaimerDialog = null
         updateDialog?.setOnDismissListener(null); updateDialog?.dismiss(); updateDialog = null; updateDialogTag = null
         pairingQrDialog?.dismiss(); pairingQrDialog = null
         if (!isChangingConfigurations) updateCheckRequest.close()
@@ -362,7 +366,27 @@ class MainActivity : Activity() {
         permissionRow(execution, "adb", getString(R.string.permission_adb), R.id.system_adb_status, last = true) {
             runCatching { ShizukuSupport(this@MainActivity).requestPermission() }.onFailure { message(it.message ?: getString(R.string.authorization_failed)) }
         }
+        ui.addButton(this, getString(R.string.disclaimer_title), ButtonKind.QUIET, R.id.open_disclaimer) {
+            showDisclaimer(required = false)
+        }
         ui.note(this, getString(R.string.app_version_footer, BuildConfig.VERSION_NAME, Build.VERSION.RELEASE))
+    }
+    private fun showDisclaimer(required: Boolean) {
+        if (disclaimerDialog != null) return
+        val builder = AlertDialog.Builder(this).setTitle(R.string.disclaimer_title).setMessage(R.string.disclaimer_message)
+        val dialog = if (required) {
+            ui.showRiskDialog(builder, R.string.disclaimer_acknowledge, allowCancel = false) {
+                val saved = disclaimer.acknowledge()
+                if (!saved) Toast.makeText(this, R.string.save_error, Toast.LENGTH_SHORT).show()
+                saved
+            }
+        } else ui.showDialog(builder.setPositiveButton(R.string.acknowledge, null).create())
+        disclaimerDialog = dialog
+        dialog.setOnDismissListener {
+            disclaimerDialog = null
+            requestNotificationAfterPairing()
+            showUpdatePrompt()
+        }
     }
     private fun renderUpdateStatus() {
         val request = updateCheckRequest
@@ -388,7 +412,7 @@ class MainActivity : Activity() {
     private fun updatesChanged() { renderUpdateStatus(); showUpdatePrompt() }
     internal fun checkForUpdates(generation: Int) { updateCheckRequest.onForeground(generation) }
     private fun showUpdatePrompt() {
-        if (!resumed || isFinishing) return
+        if (!resumed || isFinishing || disclaimerDialog != null) return
         val release = updateCheckRequest.pendingPrompt
         if (updateDialog?.isShowing == true && updateDialogTag == release?.tag) return
         updateDialog?.dismiss()
@@ -530,7 +554,7 @@ class MainActivity : Activity() {
         pairingRequest.error?.let(::showPairingError)
     }
     private fun requestNotificationAfterPairing() {
-        if (!resumed || !notifyAfterPairing) return
+        if (!resumed || !notifyAfterPairing || disclaimerDialog != null) return
         notifyAfterPairing = false
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 11)

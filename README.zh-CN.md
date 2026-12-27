@@ -113,7 +113,7 @@ docker compose exec bridge node /app/dist/cli.js pair
 
 1. 从 [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases/latest) 下载 `phone-bridge-<版本>.apk` 并核对页面显示的 SHA-256 摘要，安装至 Android 11+ 设备。
    > **从 v0.4.0 之前版本升级？** 因签名密钥变更，需先卸载旧版 APK 再安装（`v0.4.0` → `v0.4.1` 可直接覆盖升级）。
-2. 打开手机端 **连接** 页扫码配对，或手动输入 Bridge 地址与配对码。走局域网 HTTP 试跑时需先打开 **允许本地 HTTP 连接**。
+2. 首次打开或免责声明更新时，请先阅读声明，等待 3 秒后点击 **同意并继续**；随后在 **连接** 页扫码配对，或手动输入 Bridge 地址与配对码。走局域网 HTTP 试跑时需先打开 **允许本地 HTTP 连接**。
 3. 在 **设置** 与 **访问** 页开启无障碍服务、后台保活、所需工具开关和目标应用权限，初次测试建议先只放行计算器等单个应用。
 
 > [!NOTE]

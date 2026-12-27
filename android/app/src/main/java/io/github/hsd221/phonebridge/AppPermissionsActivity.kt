@@ -40,6 +40,7 @@ class AppPermissionsActivity : Activity() {
     private lateinit var search: EditText
     private lateinit var summary: TextView
     private lateinit var modeButton: Button
+    private var modeDialog: AlertDialog? = null
     private lateinit var catalogNote: TextView
     private lateinit var bulkButton: Button
     private lateinit var allButton: Button
@@ -248,7 +249,7 @@ class AppPermissionsActivity : Activity() {
         else if (loaded) filterApps()
     }
     override fun onPause() { BridgeService.activityVisible = false; super.onPause() }
-    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+    override fun onDestroy() { modeDialog?.dismiss(); scope.cancel(); super.onDestroy() }
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putStringArrayList("selectedApps", ArrayList(selected)); outState.putString("query", search.text.toString())
         super.onSaveInstanceState(outState)
@@ -304,28 +305,34 @@ class AppPermissionsActivity : Activity() {
     }
     private fun confirmMode(mode: AppMode) {
         val targets = selected.toSet()
-        val dialog = AlertDialog.Builder(this).setTitle(modeLabel(mode))
-            .setMessage(when (mode) {
-                AppMode.ALLOWLIST -> R.string.confirm_allowlist
-                AppMode.BLOCKLIST -> R.string.confirm_blocklist
-                AppMode.YOLO -> R.string.confirm_yolo
-            }).setNegativeButton(R.string.cancel, null)
+        val builder = AlertDialog.Builder(this).setTitle(modeLabel(mode))
         val blockSelected = if (mode == AppMode.BLOCKLIST && targets.isNotEmpty()) {
             CheckBox(this).apply {
                 id = R.id.block_selected
                 text = resources.getQuantityString(R.plurals.block_selected, targets.size, targets.size)
                 setTextColor(ui.ink)
                 minimumHeight = ui.dp(48)
-                dialog.setView(ui.modalBody().also { it.addView(this) })
             }
         } else null
-        ui.showDialog(dialog.setPositiveButton(R.string.switch_mode) { _, _ ->
+        fun switchMode(): Boolean {
             val restrictions = if (blockSelected?.isChecked == true) targets.associateWith { AppAccess() } else emptyMap()
-            save(getString(R.string.mode_saved, modeLabel(mode))) {
+            return save(getString(R.string.mode_saved, modeLabel(mode))) {
                 prefs.setPermissions(restrictions, mode = mode)
                 selected.clear()
             }
-        }.create())
+        }
+        modeDialog = if (mode == AppMode.ALLOWLIST) {
+            ui.showDialog(builder.setMessage(R.string.confirm_allowlist).setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.switch_mode) { _, _ -> switchMode() }.create())
+        } else {
+            val body = ui.column()
+            body.addView(ui.text(getString(if (mode == AppMode.BLOCKLIST) R.string.confirm_blocklist else R.string.confirm_yolo)))
+            body.addView(ui.text(getString(R.string.mode_disclaimer), bold = true, tint = ui.warning), ui.gap(top = 16))
+            blockSelected?.let { body.addView(it, ui.gap(top = 8)) }
+            builder.setView(ui.scroll(body, bottom = 8).apply { isFillViewport = false })
+            ui.showRiskDialog(builder, R.string.switch_mode, allowCancel = true, onConfirm = ::switchMode)
+        }
+        modeDialog?.setOnDismissListener { modeDialog = null }
     }
     private fun batchActions() {
         val targets = selected.toSet()

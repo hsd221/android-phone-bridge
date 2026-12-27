@@ -27,6 +27,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import androidx.core.view.OneShotPreDrawListener
 import io.github.hsd221.phonebridge.R
 
 /** Native view components. Owns presentation only; callers own state, persistence and navigation. */
@@ -134,6 +135,37 @@ class BridgeUi(val context: Context) {
         }
         listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL).forEach { id ->
             dialog.getButton(id)?.apply { setTextColor(accent); isAllCaps = false; minimumHeight = dp(48) }
+        }
+        return dialog
+    }
+    internal fun showRiskDialog(
+        builder: AlertDialog.Builder, confirmLabel: Int, allowCancel: Boolean, onConfirm: () -> Boolean,
+    ): AlertDialog {
+        if (allowCancel) builder.setNegativeButton(R.string.cancel, null)
+        val dialog = builder.setCancelable(false).setPositiveButton(confirmLabel, null).create()
+        dialog.setCanceledOnTouchOutside(false)
+        showDialog(dialog)
+        val confirm = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        val cancel = if (allowCancel) dialog.getButton(AlertDialog.BUTTON_NEGATIVE) else null
+        val buttons = listOfNotNull(confirm, cancel)
+        buttons.forEach {
+            it.setOnClickListener(null)
+            it.isEnabled = false
+            it.setTextColor(secondary)
+        }
+        confirm.text = context.getString(R.string.wait_three_seconds, context.getString(confirmLabel))
+        val unlock = Runnable {
+            if (!dialog.isShowing) return@Runnable
+            dialog.setCancelable(allowCancel)
+            dialog.setCanceledOnTouchOutside(allowCancel)
+            buttons.forEach { it.isEnabled = true; it.setTextColor(accent) }
+            confirm.setText(confirmLabel)
+            confirm.setOnClickListener { if (onConfirm()) dialog.dismiss() }
+            cancel?.setOnClickListener { dialog.cancel() }
+        }
+        // 等首帧绘制完再计时，避免冷启动时绘制耗时占用这三秒。
+        OneShotPreDrawListener.add(confirm) {
+            confirm.postOnAnimation { if (dialog.isShowing) confirm.postDelayed(unlock, 3000) }
         }
         return dialog
     }

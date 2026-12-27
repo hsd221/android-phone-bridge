@@ -4,11 +4,17 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.Instrumentation
 import android.app.UiAutomation
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.os.Build
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.widget.Button
 import android.widget.TextView
+import androidx.core.view.OneShotPreDrawListener
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -23,6 +29,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -34,6 +41,7 @@ class AppUpdateUiTest {
     @get:Rule val appUpdates = AppUpdateFixture()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val prefs = BridgePrefs(instrumentation.targetContext)
+    private val disclaimerPrefs = instrumentation.targetContext.getSharedPreferences("disclaimer", Context.MODE_PRIVATE)
     private var prepared = false
 
     @Before fun prepare() {
@@ -46,7 +54,10 @@ class AppUpdateUiTest {
     }
 
     @After fun cleanup() {
-        if (prepared) assertTrue(prefs.preferences.edit().clear().commit())
+        if (prepared) {
+            assertTrue(prefs.preferences.edit().clear().commit())
+            assertTrue(disclaimerPrefs.edit().clear().commit())
+        }
     }
 
     private fun release(tag: String = "v9.0.0-pre.10") = AppRelease(
@@ -55,8 +66,8 @@ class AppUpdateUiTest {
         "新增检查更新与下载入口。",
     )
 
-    private fun dialog(activity: MainActivity): AlertDialog? =
-        MainActivity::class.java.getDeclaredField("updateDialog").apply { isAccessible = true }.get(activity) as? AlertDialog
+    private fun dialog(activity: MainActivity, field: String = "updateDialog"): AlertDialog? =
+        MainActivity::class.java.getDeclaredField(field).apply { isAccessible = true }.get(activity) as? AlertDialog
 
     private fun generation(activity: MainActivity) = (activity.application as BridgeApplication).foregroundGeneration
 
@@ -67,6 +78,94 @@ class AppUpdateUiTest {
             Thread.sleep(100)
         }
         fail(description)
+    }
+
+    @Test fun firstDisclaimerBlocksEarlyDismissalAndPrecedesTheUpdatePrompt() {
+        appUpdates.acknowledgeDisclaimer = false
+        assertTrue(disclaimerPrefs.edit().clear().commit())
+        appUpdates.requestFactory = { UpdateCheckRequest(load = { release() }) }
+        // 冷启动时 launch 返回可能已超过三秒，直接在弹窗首帧验证提前关闭。
+        val firstFrame = AtomicReference<Result<Long>>()
+        appUpdates.afterResume = { activity ->
+            val notice = requireNotNull(dialog(activity, "disclaimerDialog"))
+            val confirm = notice.getButton(AlertDialog.BUTTON_POSITIVE)
+            OneShotPreDrawListener.add(confirm) {
+                firstFrame.set(runCatching {
+                    val started = SystemClock.uptimeMillis()
+                    assertNull(dialog(activity))
+                    assertFalse(confirm.isEnabled)
+                    confirm.performClick()
+                    notice.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK))
+                    notice.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK))
+                    val outside = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, -100f, -100f, 0)
+                    try { notice.dispatchTouchEvent(outside) } finally { outside.recycle() }
+                    assertTrue(notice.isShowing)
+                    assertFalse(Disclaimer(activity).acknowledged)
+                    started
+                })
+            }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            eventually("Disclaimer did not draw") { firstFrame.get() != null }
+            firstFrame.getAndSet(null).getOrThrow()
+            scenario.recreate()
+            eventually("Disclaimer did not unlock after recreation") {
+                var enabled = false
+                scenario.onActivity { activity ->
+                    val notice = requireNotNull(dialog(activity, "disclaimerDialog"))
+                    assertNull(dialog(activity))
+                    enabled = notice.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled
+                }
+                enabled
+            }
+            val started = requireNotNull(firstFrame.get()).getOrThrow()
+            assertTrue("Disclaimer unlocked too early", SystemClock.uptimeMillis() - started >= 3000)
+            scenario.onActivity { activity ->
+                val notice = requireNotNull(dialog(activity, "disclaimerDialog"))
+                notice.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+                assertTrue(Disclaimer(activity).acknowledged)
+            }
+            eventually("Pending update did not follow the disclaimer") {
+                var shown = false
+                scenario.onActivity { shown = dialog(it)?.isShowing == true && dialog(it, "disclaimerDialog") == null }
+                shown
+            }
+        }
+    }
+
+    @Test fun revisedDisclaimerPromptsAgainAndSettingsShowsTheSameText() {
+        appUpdates.acknowledgeDisclaimer = false
+        assertTrue(disclaimerPrefs.edit().putString("acknowledgedRevision", "older").commit())
+        prefs.setPermissions(mode = AppMode.BLOCKLIST, tools = setOf("phone_ui"))
+        val policy = prefs.policy()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            eventually("Updated disclaimer was not presented") {
+                var ready = false
+                scenario.onActivity {
+                    val notice = requireNotNull(dialog(it, "disclaimerDialog"))
+                    assertEquals(it.getString(R.string.disclaimer_message), notice.findViewById<TextView>(android.R.id.message).text.toString())
+                    ready = notice.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled
+                }
+                ready
+            }
+            scenario.onActivity { requireNotNull(dialog(it, "disclaimerDialog")).getButton(AlertDialog.BUTTON_POSITIVE).performClick() }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                assertNull(dialog(activity, "disclaimerDialog"))
+                activity.findViewById<Button>(R.id.nav_settings).performClick()
+                activity.findViewById<Button>(R.id.open_disclaimer).performClick()
+                val notice = requireNotNull(dialog(activity, "disclaimerDialog"))
+                assertEquals(activity.getString(R.string.disclaimer_message), notice.findViewById<TextView>(android.R.id.message).text.toString())
+                assertTrue(notice.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled)
+                notice.cancel()
+                assertTrue(Disclaimer(activity).acknowledged)
+                val english = activity.createConfigurationContext(Configuration().apply { setLocale(Locale.ENGLISH) })
+                assertEquals("Disclaimer", english.getString(R.string.disclaimer_title))
+                assertTrue("Language switch invalidated acknowledgement", Disclaimer(english).acknowledged)
+                assertEquals(policy, prefs.policy())
+            }
+        }
     }
 
     @Test fun manualCheckSurvivesRecreationAndDownloadsOnlyAfterUserAction() {

@@ -2,6 +2,7 @@ package io.github.hsd221.phonebridge
 
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
+import android.app.AlertDialog
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,6 +12,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Process
+import android.os.SystemClock
 import android.service.notification.StatusBarNotification
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
@@ -71,7 +73,7 @@ class PermissionManagementTest {
         eventually("Missing dialog option: $label") {
             var node = automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(label)?.firstOrNull { it.text?.toString() == label }
             while (node != null && !node.isClickable) node = node.parent
-            node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
+            node?.isEnabled == true && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         }
         instrumentation.waitForIdleSync()
     }
@@ -195,7 +197,7 @@ class PermissionManagementTest {
 
     @Test fun switchingModesKeepsSavedRulesAndOnlyChangesAppAccess() {
         // 在首个弹窗出现前接入自动化，避免冷启动时无法获取已打开的对话框。
-        instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+        val automation = instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
         val previous = mapOf(alpha to AppAccess(read = true), hidden to AppAccess())
         prefs.setPermissions(previous, tools = setOf("phone_ui"))
         prefs.setFlag("pausedOperations", true)
@@ -204,7 +206,38 @@ class PermissionManagementTest {
             fun choose(mode: String) {
                 instrumentation.waitForIdleSync()
                 scenario.onActivity { it.findViewById<Button>(R.id.app_mode).performClick() }
+                val before = prefs.policy()
+                val started = SystemClock.uptimeMillis()
                 chooseDialogItem(mode)
+                val risky = mode != context.getString(R.string.mode_allowlist)
+                lateinit var prompt: AlertDialog
+                scenario.onActivity {
+                    prompt = AppPermissionsActivity::class.java.getDeclaredField("modeDialog")
+                        .apply { isAccessible = true }.get(it) as AlertDialog
+                    val confirm = prompt.getButton(AlertDialog.BUTTON_POSITIVE)
+                    val cancel = prompt.getButton(AlertDialog.BUTTON_NEGATIVE)
+                    assertEquals(!risky, confirm.isEnabled)
+                    assertEquals(!risky, cancel.isEnabled)
+                    if (risky) {
+                        confirm.performClick()
+                        cancel.performClick()
+                        assertTrue(prompt.isShowing)
+                        assertEquals(before, prefs.policy())
+                    }
+                }
+                if (risky) {
+                    eventually("Missing responsibility warning for $mode") {
+                        automation.rootInActiveWindow?.findAccessibilityNodeInfosByText(context.getString(R.string.mode_disclaimer))?.isNotEmpty() == true
+                    }
+                    eventually("Cannot confirm or cancel $mode") {
+                        var ready = false
+                        scenario.onActivity {
+                            ready = prompt.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled && prompt.getButton(AlertDialog.BUTTON_NEGATIVE).isEnabled
+                        }
+                        ready
+                    }
+                    assertTrue("$mode unlocked too early", SystemClock.uptimeMillis() - started >= 3000)
+                }
             }
             fun select(pkg: String) {
                 scenario.onActivity {
