@@ -7,6 +7,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.UiAutomation
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Rect
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -28,6 +29,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 
 /** Explicitly opted-in, unpaired emulator only; never uses a user's phone identity or GitHub. */
@@ -197,6 +199,16 @@ class ToolCallNotificationTest {
     }
 
     @Test fun standardNotificationIsUsedWhenOptInOrSystemEligibilityIsMissing() {
+        for (locale in listOf(Locale.SIMPLIFIED_CHINESE, Locale.ENGLISH)) {
+            val localized = context.createConfigurationContext(Configuration().apply { setLocale(locale) })
+            val open = CallSummary("phone_open_app")
+            val screenshot = CallSummary("phone_screenshot")
+            assertEquals(localized.getString(R.string.call_open), open.title(localized))
+            assertEquals(localized.getString(R.string.call_screenshot), screenshot.title(localized))
+            assertTrue(open.chip(localized).length in 1 until open.title(localized).length)
+            assertTrue(screenshot.chip(localized).length in 1..7)
+            assertEquals(localized.getString(R.string.call_short_failed), open.copy(outcome = CallOutcome.FAILED).chip(localized))
+        }
         val eligible = BridgeNotificationChannels.liveUpdateAvailability(context) == LiveUpdateAvailability.AVAILABLE
         prefs.liveUpdatesEnabled = true
         instrumentation.runOnMainSync { notifications.begin("live-update-protocol-fixture", "phone_ui") }

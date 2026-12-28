@@ -106,7 +106,11 @@ internal data class CallSummary(
             CallOutcome.UNKNOWN -> return context.getString(R.string.call_short_unknown)
             else -> Unit
         }
-        val verb = context.getString(action)
+        val verb = context.getString(when (action) {
+            R.string.call_open -> R.string.call_chip_open
+            R.string.call_screenshot -> R.string.call_chip_screenshot
+            else -> action
+        })
         val region = start ?: return verb
         val areas = context.resources.getStringArray(R.array.call_regions)
         val detail = if (end != null && end != region) "${areas[region]}→${areas[end]}" else areas[region]

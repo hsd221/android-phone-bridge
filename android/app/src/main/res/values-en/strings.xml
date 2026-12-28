@@ -49,6 +49,8 @@
     <string name="call_ui">Read UI</string>
     <string name="call_screenshot">Screenshot</string>
     <string name="call_open">Open app</string>
+    <string name="call_chip_open">Open</string>
+    <string name="call_chip_screenshot">Capture</string>
     <string name="call_tap">Tap</string>
     <string name="call_hold">Hold</string>
     <string name="call_swipe">Swipe</string>
@@ -69,7 +71,7 @@
         <item>Left</item><item>Center</item><item>Right</item>
         <item>Bottom left</item><item>Bottom</item><item>Bottom right</item>
     </string-array>
-    <string name="live_updates_available">Show the action in a status chip when Android allows it. Expand the notification for details.</string>
+    <string name="live_updates_available">Android positions the chip. If it covers the top of a page or screenshot, turn off this switch. Call details stay in the notification shade.</string>
     <string name="live_updates_unsupported">Requires Android 16 or later. This system uses regular call notifications.</string>
     <string name="live_updates_notifications_disabled">Allow this app to send notifications before enabling Live Updates.</string>
     <string name="live_updates_channel_disabled">Enable the Tool call status category and set its importance to Low or higher.</string>

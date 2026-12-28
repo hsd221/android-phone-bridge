@@ -46,6 +46,8 @@
     <string name="call_ui">读取界面</string>
     <string name="call_screenshot">截图</string>
     <string name="call_open">打开应用</string>
+    <string name="call_chip_open">打开</string>
+    <string name="call_chip_screenshot">@string/call_screenshot</string>
     <string name="call_tap">点击</string>
     <string name="call_hold">长按</string>
     <string name="call_swipe">滑动</string>
@@ -66,7 +68,7 @@
         <item>左侧</item><item>中央</item><item>右侧</item>
         <item>左下</item><item>下方</item><item>右下</item>
     </string-array>
-    <string name="live_updates_available">开启后，胶囊会简要显示操作。可展开通知查看详情，胶囊的实际显示由系统决定。</string>
+    <string name="live_updates_available">系统决定胶囊的显示位置。如果挡住页面或截图顶部，关闭此开关即可保留通知栏里的操作提示。</string>
     <string name="live_updates_unsupported">需要 Android 16 或更高版本；当前系统只能使用普通调用通知。</string>
     <string name="live_updates_notifications_disabled">请先允许本应用发送通知，才能启用实时胶囊。</string>
     <string name="live_updates_channel_disabled">请开启工具调用状态通知类别，并将其重要性设为低或更高。</string>
