@@ -239,6 +239,10 @@
     <string name="retry_check">重试检查</string>
     <string name="new_version_published">新版本已发布，可前往下载更新。</string>
     <string name="later">稍后</string>
+    <string name="skip_version">此版本不再提醒</string>
+    <string name="version_skipped">已跳过 %1$s，仍可在设置中下载。</string>
+    <string name="expand_update_notes">展开更新说明</string>
+    <string name="collapse_update_notes">收起更新说明</string>
     <string name="open_download_error">无法打开下载链接，请安装或启用浏览器后重试。</string>
     <string name="status_loading">读取状态中…</string>
     <string name="bridge_address">Bridge 地址</string>

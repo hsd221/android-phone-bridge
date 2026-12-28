@@ -29,6 +29,7 @@ import io.github.hsd221.phonebridge.ui.BridgeUi
 import io.github.hsd221.phonebridge.ui.ButtonKind
 import io.github.hsd221.phonebridge.ui.Field
 import io.github.hsd221.phonebridge.ui.ToggleRow
+import io.github.hsd221.phonebridge.ui.UpdateNotes
 import io.github.hsd221.phonebridge.ui.WidthBoundFrame
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +44,7 @@ class MainActivity : Activity() {
     private companion object {
         const val SCAN_PAIRING = 23
         const val PICK_TRANSFER_TREE = 24
+        const val SKIPPED_VERSION = "skippedVersion"
     }
     private lateinit var prefs: BridgePrefs
     private lateinit var ui: BridgeUi
@@ -78,14 +80,14 @@ class MainActivity : Activity() {
     private var allowHttp = false
     private lateinit var pairingRequest: PairingRequest
     private lateinit var updateCheckRequest: UpdateCheckRequest
+    private val updatePrefs by lazy { getSharedPreferences("app_updates", MODE_PRIVATE) }
     private lateinit var updateStatusText: TextView
-    private lateinit var updateNotes: TextView
+    private lateinit var updateNotes: UpdateNotes
     private lateinit var checkUpdatesButton: Button
     private lateinit var downloadUpdateButton: Button
     private val disclaimer by lazy { Disclaimer(this) }
     private var disclaimerDialog: AlertDialog? = null
     private var updateDialog: AlertDialog? = null
-    private var updateDialogTag: String? = null
     private var resumed = false
     private var notifyAfterPairing = false
     private var pairing = false
@@ -103,12 +105,18 @@ class MainActivity : Activity() {
         draftAddress = savedInstanceState?.getString("address", "") ?: ""
         allowHttp = savedInstanceState?.getBoolean("allowHttp", false) ?: false
         render()
+        if (retained?.updates?.release != null) updateNotes.expanded = savedInstanceState?.getBoolean("notesExpanded") == true
         pairingRequest.changed = ::pairingChanged
         updateCheckRequest.changed = ::updatesChanged
         pairingChanged()
     }
     private data class RetainedRequests(val pairing: PairingRequest, val updates: UpdateCheckRequest)
     override fun onRetainNonConfigurationInstance(): Any = RetainedRequests(pairingRequest, updateCheckRequest)
+    override fun onPostCreate(savedInstanceState: Bundle?) {
+        super.onPostCreate(savedInstanceState)
+        // 旋转时沿用原请求。系统回收后恢复旧任务时只刷新设置，不补弹。
+        if (lastNonConfigurationInstance == null) updateCheckRequest.start(promptOnLaunch = savedInstanceState == null)
+    }
     override fun onResume() {
         super.onResume(); resumed = true; BridgeService.activityVisible = true
         if (!disclaimer.acknowledged) showDisclaimer(required = true)
@@ -116,15 +124,18 @@ class MainActivity : Activity() {
         if (prefs.identity != null || prefs.pendingRevocation != null) BridgeService.start(this)
         refresh?.cancel()
         refresh = scope.launch { while (isActive) { updateStatus(); delay(1000) } }
-        checkForUpdates((application as BridgeApplication).foregroundGeneration)
         showUpdatePrompt()
     }
     override fun onPause() { resumed = false; BridgeService.activityVisible = false; refresh?.cancel(); super.onPause() }
-    override fun onStop() { updateDialog?.dismiss(); super.onStop() }
+    override fun onStop() {
+        if (!isChangingConfigurations) updateCheckRequest.dismissPrompt()
+        updateDialog?.dismiss()
+        super.onStop()
+    }
     override fun onDestroy() {
         pairingRequest.changed = null; updateCheckRequest.changed = null
         disclaimerDialog?.setOnDismissListener(null); disclaimerDialog?.dismiss(); disclaimerDialog = null
-        updateDialog?.setOnDismissListener(null); updateDialog?.dismiss(); updateDialog = null; updateDialogTag = null
+        updateDialog?.setOnDismissListener(null); updateDialog?.dismiss(); updateDialog = null
         pairingQrDialog?.dismiss(); pairingQrDialog = null
         if (!isChangingConfigurations) updateCheckRequest.close()
         scope.cancel(); super.onDestroy()
@@ -132,6 +143,7 @@ class MainActivity : Activity() {
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("tab", tab); outState.putString("address", address?.input?.text?.toString() ?: draftAddress)
         outState.putBoolean("allowHttp", allowHttp)
+        outState.putBoolean("notesExpanded", updateNotes.expanded)
         super.onSaveInstanceState(outState)
     }
 
@@ -327,7 +339,7 @@ class MainActivity : Activity() {
         downloadUpdateButton = ui.addButton(updates, getString(R.string.download), ButtonKind.PRIMARY, R.id.download_update) {
             updateCheckRequest.release?.let { openReleaseLink(it.downloadUrl) }
         }
-        updateNotes = ui.note(updates, "").apply { id = R.id.update_notes; visibility = View.GONE }
+        updateNotes = UpdateNotes(ui).also { updates.addView(it, ui.gap()) }
         updates.addView(ui.actionRow(getString(R.string.view_releases), getString(R.string.view_releases_detail)) {
             openReleaseLink(AppUpdates.RELEASES_URL)
         }.apply { id = R.id.open_releases })
@@ -406,28 +418,37 @@ class MainActivity : Activity() {
         checkUpdatesButton.isEnabled = !request.busy
         checkUpdatesButton.text = when { request.busy -> getString(R.string.checking); request.error != null -> getString(R.string.retry_check); else -> getString(R.string.check_updates) }
         downloadUpdateButton.visibility = if (release == null) View.GONE else View.VISIBLE
-        updateNotes.text = release?.notes
-        updateNotes.visibility = if (release?.notes.isNullOrBlank()) View.GONE else View.VISIBLE
+        updateNotes.bind(release)
     }
     private fun updatesChanged() { renderUpdateStatus(); showUpdatePrompt() }
-    internal fun checkForUpdates(generation: Int) { updateCheckRequest.onForeground(generation) }
     private fun showUpdatePrompt() {
-        if (!resumed || isFinishing || disclaimerDialog != null) return
-        val release = updateCheckRequest.pendingPrompt
-        if (updateDialog?.isShowing == true && updateDialogTag == release?.tag) return
-        updateDialog?.dismiss()
-        val available = release ?: return
+        if (!resumed || isFinishing || disclaimerDialog != null || updateDialog?.isShowing == true) return
+        val available = updateCheckRequest.pendingPrompt ?: return
+        val skipped = updatePrefs.getString(SKIPPED_VERSION, null)?.let(AppVersion::parse)
+        if (skipped != null && available.version <= skipped) {
+            updateCheckRequest.dismissPrompt()
+            return
+        }
+        val body = updateNotes.promptBody {
+            if (updatePrefs.edit().putString(SKIPPED_VERSION, available.tag).commit()) {
+                updateCheckRequest.dismissPrompt()
+                updateDialog?.dismiss()
+                Toast.makeText(this, getString(R.string.version_skipped, available.tag), Toast.LENGTH_SHORT).show()
+            } else message(getString(R.string.save_error))
+        }
         val dialog = AlertDialog.Builder(this).setTitle(getString(R.string.new_version, available.tag))
-            .setMessage(available.notes.ifBlank { getString(R.string.new_version_published) })
+            .setView(body)
             .setNegativeButton(getString(R.string.later)) { _, _ -> updateCheckRequest.dismissPrompt() }
             .setPositiveButton(getString(R.string.download)) { _, _ ->
                 updateCheckRequest.dismissPrompt(); openReleaseLink(available.downloadUrl)
             }
             .setOnCancelListener { updateCheckRequest.dismissPrompt() }.create()
-        dialog.setOnDismissListener { if (updateDialog === dialog) { updateDialog = null; updateDialogTag = null } }
+        dialog.setOnDismissListener { if (updateDialog === dialog) updateDialog = null }
         updateDialog = ui.showDialog(dialog)
-        updateDialogTag = available.tag
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).id = R.id.update_prompt_download
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply {
+            id = R.id.update_prompt_download
+            typeface = Typeface.DEFAULT_BOLD
+        }
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).id = R.id.update_prompt_later
     }
     private fun openReleaseLink(url: String) {

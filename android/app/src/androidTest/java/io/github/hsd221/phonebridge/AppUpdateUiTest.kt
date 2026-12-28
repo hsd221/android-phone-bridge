@@ -7,8 +7,15 @@ import android.app.UiAutomation
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Rect
+import android.graphics.Typeface
 import android.os.Build
 import android.os.SystemClock
+import android.text.Spanned
+import android.text.style.RelativeSizeSpan
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
+import android.text.style.URLSpan
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -21,6 +28,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import androidx.lifecycle.Lifecycle
+import io.github.hsd221.phonebridge.ui.BridgeUi
+import io.github.hsd221.phonebridge.ui.UpdateNotes
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.*
@@ -42,6 +51,7 @@ class AppUpdateUiTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val prefs = BridgePrefs(instrumentation.targetContext)
     private val disclaimerPrefs = instrumentation.targetContext.getSharedPreferences("disclaimer", Context.MODE_PRIVATE)
+    private val updatePrefs = instrumentation.targetContext.getSharedPreferences("app_updates", Context.MODE_PRIVATE)
     private var prepared = false
 
     @Before fun prepare() {
@@ -50,6 +60,7 @@ class AppUpdateUiTest {
         assertNull("Update UI tests refuse to replace a paired identity", prefs.identity)
         assertNull(prefs.pendingRevocation)
         assertTrue(prefs.preferences.edit().clear().commit())
+        assertTrue(updatePrefs.edit().clear().commit())
         prepared = true
     }
 
@@ -57,19 +68,19 @@ class AppUpdateUiTest {
         if (prepared) {
             assertTrue(prefs.preferences.edit().clear().commit())
             assertTrue(disclaimerPrefs.edit().clear().commit())
+            assertTrue(updatePrefs.edit().clear().commit())
         }
     }
 
-    private fun release(tag: String = "v9.0.0-pre.10") = AppRelease(
+    private val chineseNotes = "新增检查更新与下载入口。"
+    private fun release(tag: String = "v9.0.0-pre.10", zh: String = chineseNotes) = AppRelease(
         tag, requireNotNull(AppVersion.parse(tag)),
         "https://github.com/hsd221/android-phone-bridge/releases/download/$tag/phone-bridge-${tag.removePrefix("v")}.apk",
-        "新增检查更新与下载入口。",
+        "## 中文更新说明 ($tag)\n\n$zh\n\n---\n\n## Release Notes (EN) ($tag)\n\n### Added\n- **Check for updates**",
     )
 
     private fun dialog(activity: MainActivity, field: String = "updateDialog"): AlertDialog? =
         MainActivity::class.java.getDeclaredField(field).apply { isAccessible = true }.get(activity) as? AlertDialog
-
-    private fun generation(activity: MainActivity) = (activity.application as BridgeApplication).foregroundGeneration
 
     private fun eventually(description: String, condition: () -> Boolean) {
         val deadline = android.os.SystemClock.elapsedRealtime() + 10000
@@ -215,7 +226,9 @@ class AppUpdateUiTest {
                 }
                 scenario.onActivity { activity ->
                     assertTrue(activity.findViewById<TextView>(R.id.update_status).text.contains(update.tag))
-                    assertEquals(update.notes, activity.findViewById<TextView>(R.id.update_notes).text.toString())
+                    assertEquals(chineseNotes, activity.findViewById<TextView>(R.id.update_notes).text.toString())
+                    assertEquals(View.GONE, activity.findViewById<Button>(R.id.toggle_update_notes).visibility)
+                    assertNull(dialog(activity))
                     assertTrue(activity.findViewById<Button>(R.id.check_updates).isEnabled)
                     assertNull("Checking updates must never start a download", opened.get())
                     activity.findViewById<Button>(R.id.download_update).performClick()
@@ -292,16 +305,13 @@ class AppUpdateUiTest {
             UpdateCheckRequest(load = { calls.incrementAndGet(); result.await() }).also { request = it }
         }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            var opening = 0
             scenario.onActivity { activity ->
-                opening = generation(activity)
                 assertEquals(1, calls.get())
                 assertTrue(request.busy)
                 assertNull(dialog(activity))
             }
             scenario.recreate()
-            scenario.onActivity { activity ->
-                assertEquals(opening, generation(activity))
+            scenario.onActivity {
                 assertEquals(1, calls.get())
                 assertTrue(request.busy)
             }
@@ -313,11 +323,10 @@ class AppUpdateUiTest {
             }
             scenario.recreate()
             scenario.onActivity { activity ->
-                assertEquals(opening, generation(activity))
                 assertEquals(1, calls.get())
                 val prompt = requireNotNull(dialog(activity))
                 assertTrue(prompt.isShowing)
-                assertEquals(release().notes, prompt.findViewById<TextView>(android.R.id.message).text.toString())
+                assertEquals(chineseNotes, prompt.findViewById<TextView>(R.id.update_prompt_notes).text.toString())
                 prompt.findViewById<Button>(R.id.update_prompt_later).performClick()
             }
             instrumentation.waitForIdleSync()
@@ -355,13 +364,216 @@ class AppUpdateUiTest {
         } finally { instrumentation.removeMonitor(monitor) }
     }
 
-    @Test fun genuineForegroundOpeningsCheckAgainButInternalNavigationDoesNot() {
+    @Test fun leavingAnOpenPromptOrChoosingLaterOnlySilencesThisLaunch() {
+        val calls = AtomicInteger()
+        appUpdates.requestFactory = { UpdateCheckRequest(load = { calls.incrementAndGet(); release() }) }
+        // 先测短暂失焦，再测完整后台切换，避免 AndroidX 两类过渡页面交错退出。
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var original: AlertDialog
+            scenario.onActivity {
+                original = requireNotNull(dialog(it))
+                assertTrue(original.isShowing)
+            }
+            scenario.moveToState(Lifecycle.State.STARTED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            scenario.onActivity { activity ->
+                assertSame(original, dialog(activity))
+                assertEquals(1, calls.get())
+                original.findViewById<Button>(R.id.update_prompt_later).performClick()
+            }
+            instrumentation.waitForIdleSync()
+            for (state in listOf(Lifecycle.State.STARTED, Lifecycle.State.CREATED)) {
+                scenario.moveToState(state)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                scenario.onActivity {
+                    assertNull(dialog(it))
+                    assertEquals(1, calls.get())
+                }
+            }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { assertTrue(requireNotNull(dialog(it)).isShowing) }
+            scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            scenario.onActivity {
+                assertNull(dialog(it))
+                assertEquals(2, calls.get())
+            }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { assertTrue(requireNotNull(dialog(it)).isShowing) }
+        }
+        assertEquals(3, calls.get())
+    }
+
+    @Test fun skippingSurvivesRelaunchButStillAllowsManualDownloadAndNewerVersions() {
+        var update = release()
+        val calls = AtomicInteger()
+        appUpdates.requestFactory = { UpdateCheckRequest(load = { calls.incrementAndGet(); update }) }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                requireNotNull(dialog(activity)).findViewById<Button>(R.id.update_prompt_skip).performClick()
+            }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { assertNull(dialog(it)) }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                assertNull(dialog(activity))
+                activity.findViewById<Button>(R.id.nav_settings).performClick()
+                assertEquals(View.VISIBLE, activity.findViewById<Button>(R.id.download_update).visibility)
+                activity.findViewById<Button>(R.id.check_updates).performClick()
+                assertEquals(3, calls.get())
+                assertTrue(activity.findViewById<TextView>(R.id.update_status).text.contains(update.tag))
+                assertEquals(View.VISIBLE, activity.findViewById<Button>(R.id.download_update).visibility)
+                assertNull(dialog(activity))
+            }
+        }
+        update = release("v9.0.0-pre.11")
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                assertEquals(4, calls.get())
+                assertTrue(requireNotNull(dialog(activity)).isShowing)
+            }
+        }
+    }
+
+    @Test fun localizedMarkdownIsStyledAndOnlyOverflowingNotesCanBeExpanded() {
+        val markdown = """
+            ### 新增
+            - **文件传输** 和 `phone_file_list`
+              - *子项* [说明](javascript:alert)
+            - ![图片说明](https://example.invalid/image)
+
+            ### 修复
+            1. 修复下载
+            2. 保留权限
+        """.trimIndent()
+        appUpdates.requestFactory = { UpdateCheckRequest(load = { release(zh = markdown) }) }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val prompt = requireNotNull(dialog(activity))
+                val notes = prompt.findViewById<TextView>(R.id.update_prompt_notes).text as Spanned
+                assertTrue(notes.startsWith("新增\n"))
+                assertTrue(notes.endsWith("2. 保留权限"))
+                assertTrue(notes.contains("•  文件传输 和 phone_file_list"))
+                assertTrue(notes.contains("子项 说明"))
+                assertTrue(notes.contains("图片说明"))
+                listOf("###", "**", "`", "javascript:", "example.invalid", "Release Notes", "Check for updates", "---")
+                    .forEach { assertFalse("Unexpected raw markup or language: $it", notes.contains(it)) }
+                assertTrue(notes.getSpans(0, notes.length, RelativeSizeSpan::class.java).isNotEmpty())
+                val bold = notes.indexOf("文件传输")
+                assertTrue(notes.getSpans(bold, bold + 1, StyleSpan::class.java).any { it.style == Typeface.BOLD })
+                val code = notes.indexOf("phone_file_list")
+                assertTrue(notes.getSpans(code, code + 1, TypefaceSpan::class.java).any { it.family == "monospace" })
+                assertTrue(notes.getSpans(0, notes.length, URLSpan::class.java).isEmpty())
+                assertEquals(notes.toString(), activity.findViewById<TextView>(R.id.update_notes).text.toString())
+                prompt.findViewById<Button>(R.id.update_prompt_later).performClick()
+            }
+            scenario.onActivity { it.findViewById<Button>(R.id.nav_settings).performClick() }
+            eventually("Missing expand action for long notes") {
+                var ready = false
+                scenario.onActivity {
+                    val toggle = it.findViewById<Button>(R.id.toggle_update_notes)
+                    ready = toggle.isShown && toggle.height > 0 && toggle.width > 0
+                }
+                ready
+            }
+            scenario.onActivity { activity ->
+                val toggle = activity.findViewById<Button>(R.id.toggle_update_notes)
+                toggle.requestRectangleOnScreen(Rect(0, 0, toggle.width, toggle.height), true)
+            }
+            scenario.onActivity { activity ->
+                val notes = activity.findViewById<TextView>(R.id.update_notes)
+                val toggle = activity.findViewById<Button>(R.id.toggle_update_notes)
+                val visible = Rect()
+                assertTrue(toggle.getGlobalVisibleRect(visible))
+                assertEquals(toggle.height, visible.height())
+                assertEquals(toggle.width, visible.width())
+                assertEquals(4, notes.maxLines)
+                val last = notes.layout.lineCount - 1
+                assertTrue(notes.layout.getEllipsisCount(last) > 0)
+                assertTrue(notes.layout.getLineWidth(last) <= notes.width + 1)
+                assertEquals(activity.getString(R.string.expand_update_notes), toggle.text.toString())
+                toggle.performClick()
+                assertEquals(activity.getString(R.string.collapse_update_notes), toggle.text.toString())
+            }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { activity ->
+                val notes = activity.findViewById<TextView>(R.id.update_notes)
+                assertTrue(notes.lineCount > 4)
+            }
+            scenario.recreate()
+            eventually("Expanded release notes were not laid out after rotation") {
+                var ready = false
+                scenario.onActivity {
+                    val toggle = it.findViewById<Button>(R.id.toggle_update_notes)
+                    ready = toggle.height > 0 && toggle.width > 0
+                }
+                ready
+            }
+            scenario.onActivity { activity ->
+                val notes = activity.findViewById<TextView>(R.id.update_notes)
+                assertTrue(notes.maxLines > 4)
+                val toggle = activity.findViewById<Button>(R.id.toggle_update_notes)
+                assertEquals(View.VISIBLE, toggle.visibility)
+                toggle.requestRectangleOnScreen(Rect(0, 0, toggle.width, toggle.height), true)
+                toggle.performClick()
+                assertEquals(4, notes.maxLines)
+            }
+            eventually("Collapse left the expand button off screen or behind navigation") {
+                var visible = false
+                scenario.onActivity {
+                    val notes = it.findViewById<TextView>(R.id.update_notes)
+                    val toggle = it.findViewById<Button>(R.id.toggle_update_notes)
+                    val navigation = it.findViewById<Button>(R.id.nav_settings).parent as View
+                    val rect = Rect()
+                    val nav = Rect()
+                    visible = notes.lineCount == 4 && toggle.getGlobalVisibleRect(rect) && rect.height() == toggle.height &&
+                        navigation.getGlobalVisibleRect(nav) && rect.bottom <= nav.top
+                }
+                visible
+            }
+        }
+    }
+
+    @Test fun longNotesScrollWithoutMovingActionsAndEnglishUsesTheAppLocale() {
+        val update = release(zh = "- 更新内容\n".repeat(80).trim())
+        appUpdates.requestFactory = { UpdateCheckRequest(load = { update }) }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val english = activity.createConfigurationContext(Configuration().apply { setLocale(Locale.ENGLISH) })
+                val ui = BridgeUi(english)
+                val translated = UpdateNotes(ui).apply { bind(update) }
+                assertEquals("Added\n•  Check for updates", translated.text.toString())
+                assertTrue(translated.text is Spanned)
+            }
+            eventually("Long update notes did not get a scrollable viewport") {
+                var ready = false
+                scenario.onActivity { activity ->
+                    val message = requireNotNull(dialog(activity)).findViewById<TextView>(R.id.update_prompt_notes)
+                    ready = message.height > 0 && (message.parent as View).canScrollVertically(1)
+                }
+                ready
+            }
+            scenario.onActivity { activity ->
+                val prompt = requireNotNull(dialog(activity))
+                listOf(R.id.update_prompt_skip, R.id.update_prompt_download, R.id.update_prompt_later).forEach {
+                    val button = prompt.findViewById<Button>(it)
+                    val visible = Rect()
+                    assertTrue(button.getGlobalVisibleRect(visible))
+                    assertEquals(button.height, visible.height())
+                    assertEquals(button.width, visible.width())
+                }
+            }
+        }
+    }
+
+    @Test fun internalNavigationAndBackgroundReturnsDoNotRestartLaunchChecks() {
         val calls = AtomicInteger()
         appUpdates.requestFactory = { UpdateCheckRequest(load = { calls.incrementAndGet(); AppUpdateFixture.currentRelease() }) }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            var opening = 0
             scenario.onActivity { activity ->
-                opening = generation(activity)
                 assertEquals(1, calls.get())
                 activity.startActivity(Intent(activity, AppPermissionsActivity::class.java))
             }
@@ -376,57 +588,43 @@ class AppUpdateUiTest {
                 resumed
             }
             eventually("Main page did not resume from internal navigation") { scenario.state == Lifecycle.State.RESUMED }
-            scenario.onActivity { activity ->
-                assertEquals(opening, generation(activity))
-                assertEquals(1, calls.get())
-            }
-            repeat(2) { index ->
+            assertEquals(1, calls.get())
+            repeat(2) {
                 scenario.moveToState(Lifecycle.State.CREATED)
                 scenario.moveToState(Lifecycle.State.RESUMED)
                 scenario.onActivity { activity ->
-                    assertEquals(opening + index + 1, generation(activity))
-                    assertEquals(index + 2, calls.get())
+                    assertEquals(1, calls.get())
                     assertNull(dialog(activity))
                 }
             }
         }
     }
 
-    @Test fun backgroundResultsWaitForForegroundEvenWhileTheNextCheckIsPending() {
+    @Test fun backgroundResultsReachSettingsWithoutPromptingOnReturn() {
         val calls = AtomicInteger()
         val first = CompletableDeferred<AppRelease>()
-        val second = CompletableDeferred<AppRelease>()
         lateinit var request: UpdateCheckRequest
         appUpdates.requestFactory = {
-            UpdateCheckRequest(load = { if (calls.incrementAndGet() == 1) first.await() else second.await() }).also { request = it }
+            UpdateCheckRequest(load = { calls.incrementAndGet(); first.await() }).also { request = it }
         }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.moveToState(Lifecycle.State.CREATED)
             first.complete(release())
             eventually("Background check result was not retained") {
-                var pending = false
-                scenario.onActivity { pending = request.pendingPrompt != null }
-                pending
+                var done = false
+                scenario.onActivity { done = request.checked }
+                done
             }
             scenario.onActivity { assertNull("Background completion opened a window", dialog(it)) }
             scenario.moveToState(Lifecycle.State.RESUMED)
             scenario.onActivity { activity ->
-                assertEquals(2, calls.get())
-                assertTrue("The new foreground must still check again", request.busy)
-                val prompt = requireNotNull(dialog(activity))
-                assertTrue("The known update was lost when a new request started", prompt.isShowing)
-                prompt.findViewById<Button>(R.id.update_prompt_later).performClick()
-            }
-            instrumentation.waitForIdleSync()
-            second.complete(release())
-            eventually("Second foreground check did not finish") {
-                var done = false
-                scenario.onActivity { done = !request.busy }
-                done
-            }
-            scenario.onActivity { activity ->
-                assertNull("Choosing later was undone by the already-running check", request.pendingPrompt)
-                assertNull("The same opening prompted again after choosing later", dialog(activity))
+                assertEquals(1, calls.get())
+                assertFalse(request.busy)
+                assertNull(request.pendingPrompt)
+                assertNull(dialog(activity))
+                activity.findViewById<Button>(R.id.nav_settings).performClick()
+                assertTrue(activity.findViewById<TextView>(R.id.update_status).text.contains(release().tag))
+                assertEquals(View.VISIBLE, activity.findViewById<Button>(R.id.download_update).visibility)
             }
         }
     }
@@ -451,13 +649,16 @@ class AppUpdateUiTest {
             }
             scenario.moveToState(Lifecycle.State.CREATED)
             scenario.moveToState(Lifecycle.State.RESUMED)
+            assertEquals("Returning to the app must not retry a failed check", 1, calls.get())
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 assertEquals(2, calls.get())
                 assertNull(dialog(activity))
                 assertEquals("已是最新版本", activity.findViewById<TextView>(R.id.update_status).text.toString())
             }
-            scenario.moveToState(Lifecycle.State.CREATED)
-            scenario.moveToState(Lifecycle.State.RESUMED)
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity -> requireNotNull(dialog(activity)).cancel() }
             instrumentation.waitForIdleSync()
             scenario.recreate()
@@ -468,18 +669,18 @@ class AppUpdateUiTest {
         }
     }
 
-    @Test fun reopeningAnInternalPageChecksAndWaitsForMainBeforePrompting() {
+    @Test fun reopeningAnInternalPageDoesNotScheduleAnUpdatePrompt() {
         val calls = AtomicInteger()
+        val result = CompletableDeferred<AppRelease>()
         lateinit var request: UpdateCheckRequest
         appUpdates.requestFactory = {
             UpdateCheckRequest(load = {
-                if (calls.incrementAndGet() == 1) AppUpdateFixture.currentRelease() else release()
+                calls.incrementAndGet()
+                result.await()
             }).also { request = it }
         }
         ActivityScenario.launch(MainActivity::class.java).use { main ->
-            var opening = 0
             main.onActivity { activity ->
-                opening = generation(activity)
                 assertEquals(1, calls.get())
                 activity.startActivity(Intent(activity, AppPermissionsActivity::class.java))
             }
@@ -505,6 +706,12 @@ class AppUpdateUiTest {
                     }
                     stopped
                 }
+                result.complete(release())
+                eventually("Missing result after leaving the internal page") {
+                    var checked = false
+                    instrumentation.runOnMainSync { checked = request.checked }
+                    checked
+                }
                 instrumentation.runOnMainSync {
                     instrumentation.targetContext.startActivity(Intent(instrumentation.targetContext, AppPermissionsActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
@@ -517,9 +724,8 @@ class AppUpdateUiTest {
                     resumed
                 }
                 instrumentation.runOnMainSync {
-                    assertEquals(opening + 1, (child.application as BridgeApplication).foregroundGeneration)
-                    assertEquals(2, calls.get())
-                    assertNotNull(request.pendingPrompt)
+                    assertEquals(1, calls.get())
+                    assertNull(request.pendingPrompt)
                 }
                 main.onActivity { assertNull("An update prompt interrupted the internal page", dialog(it)) }
             } finally {
@@ -527,9 +733,9 @@ class AppUpdateUiTest {
             }
             eventually("Main did not resume after closing the internal page") { main.state == Lifecycle.State.RESUMED }
             main.onActivity { activity ->
-                assertEquals(2, calls.get())
-                assertEquals(opening + 1, generation(activity))
-                requireNotNull(dialog(activity)).findViewById<Button>(R.id.update_prompt_later).performClick()
+                assertEquals(1, calls.get())
+                assertNull(dialog(activity))
+                assertTrue(activity.findViewById<TextView>(R.id.update_status).text.contains(release().tag))
             }
         }
     }

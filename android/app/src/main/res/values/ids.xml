@@ -10,11 +10,14 @@
     <item type="id" name="tool_notification_settings" />
     <item type="id" name="update_prompt_download" />
     <item type="id" name="update_prompt_later" />
+    <item type="id" name="update_prompt_skip" />
+    <item type="id" name="update_prompt_notes" />
     <item type="id" name="update_current_version" />
     <item type="id" name="update_status" />
     <item type="id" name="check_updates" />
     <item type="id" name="download_update" />
     <item type="id" name="update_notes" />
+    <item type="id" name="toggle_update_notes" />
     <item type="id" name="open_releases" />
     <item type="id" name="open_disclaimer" />
     <item type="id" name="manage_unlock" />

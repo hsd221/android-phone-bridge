@@ -8,7 +8,13 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import org.commonmark.node.Heading
+import org.commonmark.node.Node
+import org.commonmark.node.Text
+import org.commonmark.node.ThematicBreak
+import org.commonmark.parser.Parser
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.IOException
 import java.math.BigInteger
 import java.net.SocketTimeoutException
@@ -53,11 +59,28 @@ internal class AppVersion private constructor(
     }
 }
 
-internal data class AppRelease(val tag: String, val version: AppVersion, val downloadUrl: String, val notes: String)
+internal data class AppRelease(val tag: String, val version: AppVersion, val downloadUrl: String, val notes: String) {
+    private companion object {
+        val parser by lazy { Parser.builder().maxOpenBlockParsers(24).maxInlineNesting(24).build() }
+    }
+
+    // 在更新请求的后台线程解析一次，旋转或切换应用语言时复用。
+    private val document = if (notes.isBlank()) null else parser.parse(notes)
+
+    fun notesFor(language: String): List<Node> {
+        // 仅匹配 scripts/build-release-notes.mjs 生成的二级标题，正文中的代码和分隔线不切换语言。
+        val title = if (language == "zh") "中文更新说明 ($tag)" else "Release Notes (EN) ($tag)"
+        val heading = generateSequence(document?.firstChild) { it.next }.filterIsInstance<Heading>()
+            .firstOrNull { it.level == 2 && (it.firstChild as? Text)?.literal == title } ?: return emptyList()
+        return generateSequence(heading.next) { it.next }.takeWhile { it !is Heading || it.level != 2 }
+            .toList().dropLastWhile { it is ThematicBreak }
+    }
+}
 internal class UpdateCheckException(message: String) : Exception(message)
 
 /** Public release metadata only. This client never uses the paired Bridge identity or credentials. */
 internal object AppUpdates {
+    private data class Candidate(val release: JSONObject, val version: AppVersion, val download: String)
     const val RELEASES_URL = "https://github.com/hsd221/android-phone-bridge/releases"
     private const val API_URL = "https://api.github.com/repos/hsd221/android-phone-bridge/releases?per_page=100"
     private val defaultClient = OkHttpClient.Builder()
@@ -69,7 +92,7 @@ internal object AppUpdates {
         val releases = try { JSONArray(json) } catch (_: Exception) {
             throw UpdateCheckException(text(R.string.err_update_metadata_invalid))
         }
-        return (0 until releases.length()).mapNotNull { index ->
+        val latest = (0 until releases.length()).mapNotNull { index ->
             val release = releases.optJSONObject(index) ?: return@mapNotNull null
             if (release.optBoolean("draft")) return@mapNotNull null
             val tag = release.optString("tag_name")
@@ -85,10 +108,11 @@ internal object AppUpdates {
                     .addPathSegment(tag).addPathSegment(name).build()
                 url.toString().takeIf { url == expected }
             } ?: return@mapNotNull null
-            val notes = if (release.isNull("body")) "" else release.optString("body").take(4000).trim()
-            AppRelease(tag, version, download, notes)
+            Candidate(release, version, download)
         }.maxByOrNull { it.version }
             ?: throw UpdateCheckException(text(R.string.err_update_download_missing))
+        val notes = if (latest.release.isNull("body")) "" else latest.release.optString("body").trim()
+        return AppRelease(latest.release.getString("tag_name"), latest.version, latest.download, notes)
     }
 
     suspend fun latest(client: OkHttpClient = defaultClient): AppRelease = suspendCancellableCoroutine { continuation ->

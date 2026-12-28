@@ -36,7 +36,7 @@ class AppUpdateFixture : ExternalResource(), Application.ActivityLifecycleCallba
         if (acknowledgeDisclaimer) check(Disclaimer(activity).acknowledge())
         val field = MainActivity::class.java.getDeclaredField("updateCheckRequest").apply { isAccessible = true }
         val original = field.get(activity) as UpdateCheckRequest
-        if (original in injected) return // Retained requests must survive rotation with their generation.
+        if (original in injected) return // Retained requests must survive rotation.
         val request = requestFactory?.invoke() ?: UpdateCheckRequest(load = { currentRelease() })
         request.changed = original.changed
         original.close()

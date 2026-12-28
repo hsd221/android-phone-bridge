@@ -14,32 +14,23 @@ internal class UpdateCheckRequest(
 ) {
     private val current = AppVersion.parse(currentVersion)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var lastForeground = -1
-    private var promptDismissed = false
+    private var canPrompt = false
     var busy = false; private set
     var checked = false; private set
     var error: String? = null; private set
     var release: AppRelease? = null; private set
-    var pendingPrompt: AppRelease? = null; private set
+    val pendingPrompt: AppRelease? get() = if (canPrompt) release else null
     var changed: (() -> Unit)? = null
 
-    fun onForeground(generation: Int) {
-        if (lastForeground == generation) return
-        lastForeground = generation
-        promptDismissed = false
-        start(automatic = true)
-    }
-
-    fun start(automatic: Boolean = false) {
+    fun start(promptOnLaunch: Boolean = false) {
         if (busy) return
         busy = true; checked = false; error = null; release = null
-        if (!automatic) pendingPrompt = null
+        canPrompt = promptOnLaunch
         changed?.invoke()
         scope.launch {
             try {
                 val installed = current ?: throw UpdateCheckException(text(R.string.err_version_unknown))
                 release = load().takeIf { it.version > installed }
-                if (automatic && !promptDismissed) pendingPrompt = release
                 checked = true
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -51,6 +42,6 @@ internal class UpdateCheckRequest(
         }
     }
 
-    fun dismissPrompt() { promptDismissed = true; pendingPrompt = null }
+    fun dismissPrompt() { canPrompt = false }
     fun close() { changed = null; scope.cancel() }
 }

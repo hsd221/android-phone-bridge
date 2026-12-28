@@ -6,6 +6,8 @@ import okhttp3.Protocol
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import org.commonmark.node.AbstractVisitor
+import org.commonmark.node.Text
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -34,6 +36,15 @@ class AppUpdatesTest {
         }
     private fun choose(vararg releases: JSONObject) = AppUpdates.latestFromJson(JSONArray(releases.toList()).toString())
 
+    private fun AppRelease.textFor(language: String): List<String> {
+        val text = mutableListOf<String>()
+        val visitor = object : AbstractVisitor() {
+            override fun visit(node: Text) { text.add(node.literal) }
+        }
+        notesFor(language).forEach { it.accept(visitor) }
+        return text
+    }
+
     @Test fun versionsFollowSemverRatherThanLexicalOrPublicationOrder() {
         val ascending = listOf("0.3.0-pre.2", "0.3.0-pre.9", "v0.3.0-pre.10", "0.3.0-rc.1", "0.3.0", "0.3.1-pre.1", "0.4.0-pre.1", "1.0.0")
         ascending.zipWithNext().forEach { (older, newer) ->
@@ -58,6 +69,38 @@ class AppUpdatesTest {
         assertEquals("本次更新：v0.3.0-pre.10", chosen.notes)
         assertEquals("v0.3.0", choose(release("v0.3.0-pre.10"), release("v0.3.0")).tag)
         assertEquals("v0.4.0-pre.1", choose(release("v0.3.0"), release("v0.4.0-pre.1")).tag)
+    }
+
+    @Test fun longBilingualReleasePreservesTheSecondLanguageAndMissingNotesAreEmpty() {
+        val body = "## 中文更新说明 (v1.0.0)\n\n" + "- 详细说明\n".repeat(800) +
+            "\n---\n\n## Release Notes (EN) (v1.0.0)\n\n### Fixed\n- **Download**"
+        val update = choose(release("v1.0.0").put("body", body))
+        assertEquals(body, update.notes)
+        assertEquals(List(800) { "详细说明" }, update.textFor("zh"))
+        assertEquals(listOf("Fixed", "Download"), update.textFor("en"))
+        assertEquals(update.textFor("en"), update.textFor("ja"))
+        assertEquals("", choose(release("v1.0.0").put("body", JSONObject.NULL)).notes)
+    }
+
+    @Test fun languageSectionsHandleCrLfAndNeverShowTheOtherLanguageAsFallback() {
+        val englishOnly = "## Release Notes (EN) (v1.0.0)\r\n\r\n### Added\r\n- **New**"
+        val update = choose(release("v1.0.0").put("body", englishOnly))
+        assertEquals(listOf("Added", "New"), update.textFor("en"))
+        assertTrue(update.notesFor("zh").isEmpty())
+        val chineseOnly = choose(release("v1.0.0").put("body", "## 中文更新说明 (v1.0.0)\n\n新增"))
+        assertTrue(chineseOnly.notesFor("en").isEmpty())
+        assertEquals(listOf("新增"), chineseOnly.textFor("zh"))
+    }
+
+    @Test fun horizontalRulesInsideEitherLanguageDoNotEndItsNotes() {
+        val zh = "### 新增\n\n---\n\n### 修复"
+        val en = "### Added\n\n---\n\n### Fixed"
+        val body = "## 中文更新说明 (v1.0.0)\n\n$zh\n\n---\n\n## Release Notes (EN) (v1.0.0)\n\n$en"
+        val update = choose(release("v1.0.0").put("body", body))
+        assertEquals(listOf("新增", "修复"), update.textFor("zh"))
+        assertEquals(listOf("Added", "Fixed"), update.textFor("en"))
+        assertEquals(3, update.notesFor("zh").size)
+        assertEquals(3, update.notesFor("en").size)
     }
 
     @Test fun draftsInvalidTagsAndReleasesWithoutTheUploadedAppAreSkipped() {

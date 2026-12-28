@@ -58,7 +58,7 @@ try {
   const updateUi = await adb('shell', 'am', 'instrument', '-w', '-r', '-e', 'class', 'io.github.hsd221.phonebridge.AppUpdateUiTest',
     '-e', 'permissionUiTest', 'true', 'io.github.hsd221.phonebridge.test/androidx.test.runner.AndroidJUnitRunner');
   process.stdout.write(updateUi);
-  if (!updateUi.includes('OK (11 tests)') || updateUi.includes('FAILURES')) throw new Error('App update and disclaimer tests failed');
+  if (!updateUi.includes('OK (15 tests)') || updateUi.includes('FAILURES')) throw new Error('App update and disclaimer tests failed');
   // Notification tests need fresh channels: permission UI deliberately disables the tool channel.
   await resetBridge();
   const notificationUi = await adb('shell', 'am', 'instrument', '-w', '-r', '-e', 'class', 'io.github.hsd221.phonebridge.ToolCallNotificationTest',
