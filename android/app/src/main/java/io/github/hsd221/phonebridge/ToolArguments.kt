@@ -104,8 +104,10 @@ internal fun validateToolArguments(tool: String, args: JSONObject) {
         "phone_key" -> setOf("key", "packageName").also {
             if (args.opt("key") !is String || args.getString("key") !in setOf("HOME", "BACK", "ENTER", "TAB")) invalidArgument("key")
         }
-        "phone_tap" -> setOf("packageName", "nodeId", "target", "waitMs", "waitForStableMs", "x", "y", "durationMs").also {
+        "phone_tap" -> setOf("packageName", "nodeId", "target", "waitMs", "waitForStableMs", "allowClickableParent", "x", "y", "durationMs").also {
             range("durationMs", 50, 2000)
+            if (args.has("allowClickableParent") && (args.opt("allowClickableParent") !is Boolean ||
+                !args.has("target") || args.optInt("durationMs") >= 500)) invalidArgument("allowClickableParent")
             if (args.has("nodeId") || args.has("target")) {
                 if (args.has("x") || args.has("y")) throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_node_coordinate_conflict))
             } else { range("x", 0, 16384, true); range("y", 0, 16384, true) }

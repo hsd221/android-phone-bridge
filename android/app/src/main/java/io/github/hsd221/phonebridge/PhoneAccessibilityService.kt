@@ -33,7 +33,8 @@ class PhoneAccessibilityService : AccessibilityService() {
     private var windowEpoch = 0L
     private var snapshotEpoch = -1L
     private var snapshotWindow = -1
-    private val paths = mutableMapOf<String, List<Int>>()
+    private data class NodePath(val indices: List<Int>, val clickDepth: Int?)
+    private val paths = mutableMapOf<String, NodePath>()
     internal lateinit var session: AccessibilitySession
         private set
 
@@ -135,7 +136,9 @@ class PhoneAccessibilityService : AccessibilityService() {
     private fun readUi(query: UiQuery): JSONObject {
         val access = UiReadPolicy(prefs::policy)
         val root = authorizedRoot("phone_ui", query.expectedPackage)
-        val ownerContext = text(R.string.err_control_context, root.packageName ?: "")
+        val rootPackage = root.packageName.toString()
+        val ownerContext = text(R.string.err_control_context, rootPackage)
+        val ancestors = if (query.allowClickableParent) ClickableAncestors(rootPackage, root.windowId) else null
         val epoch = uiEpoch
         val nonce = UUID.randomUUID()
         val snapshot = if (query.compact) nonce.leastSignificantBits.toULong().toString(36) else nonce.toString()
@@ -159,12 +162,14 @@ class PhoneAccessibilityService : AccessibilityService() {
                 .put("partiallyChecked", checked == AccessibilityNodeInfo.CHECKED_STATE_PARTIAL)
             val plainContainer = node.childCount > 0 && !node.isFocusable && !node.isAccessibilityFocused &&
                 !node.isHeading && node.stateDescription.isNullOrBlank()
-            if (!query.matches(row, plainContainer, root.packageName.toString())) return@traverseUi false
+            val clickDepth = ancestors?.record(path, row, node.windowId)
+            if (ancestors != null && clickDepth == null) return@traverseUi false
+            if (!query.matches(row, plainContainer, rootPackage)) return@traverseUi false
             val bounds = Rect().also(node::getBoundsInScreen)
             val id = "$snapshot:${nodes.length()}"
-            paths[id] = path
+            paths[id] = NodePath(path, clickDepth)
             row.put("nodeId", id).put("bounds", JSONArray(listOf(bounds.left, bounds.top, bounds.right, bounds.bottom)))
-            nodes.put(query.project(row, root.packageName.toString()))
+            nodes.put(query.project(row, rootPackage))
             true
         }
         access.verify()
@@ -193,12 +198,27 @@ class PhoneAccessibilityService : AccessibilityService() {
         if (snapshotEpoch != uiEpoch || snapshotWindow != root.windowId) throw ToolFailure("STALE_NODE", text(R.string.err_controls_changed))
         val path = paths[nodeId] ?: throw ToolFailure("STALE_NODE", text(R.string.err_control_id_invalid))
         var node = root
-        for (index in path) node = node.getChild(index) ?: throw ToolFailure("STALE_NODE", text(R.string.err_control_disappeared))
+        var parent: AccessibilityNodeInfo? = null
+        val clickDepth = path.clickDepth
+        for ((depth, index) in path.indices.withIndex()) {
+            // 先前匹配的是文字子节点，派发前重新检查它到目标容器之间的每一层。
+            if (clickDepth != null && depth >= clickDepth) {
+                if (!node.refresh() || !node.isVisibleToUser || !node.isEnabled || node.isPassword ||
+                    node.packageName != root.packageName || node.windowId != root.windowId || node.isClickable != (depth == clickDepth)) {
+                    throw ToolFailure("STALE_NODE", text(R.string.err_controls_changed))
+                }
+                if (depth == clickDepth) parent = node
+            }
+            node = node.getChild(index) ?: throw ToolFailure("STALE_NODE", text(R.string.err_control_disappeared))
+        }
         if (!node.refresh() || !node.isVisibleToUser || !node.isEnabled || node.packageName != root.packageName) throw ToolFailure("STALE_NODE", text(R.string.err_control_unavailable))
         if (target != null && (node.isPassword || target !in listOf(node.text?.toString(), node.contentDescription?.toString(), node.viewIdResourceName))) {
             throw ToolFailure("STALE_NODE", text(R.string.err_controls_changed))
         }
-        return node
+        if (clickDepth != null && (target == null || node.windowId != root.windowId || node.isClickable != (parent == null))) {
+            throw ToolFailure("STALE_NODE", text(R.string.err_controls_changed))
+        }
+        return parent ?: node
     }
 
     suspend fun tap(args: JSONObject, ensure: () -> Unit, onNode: (Rect) -> Unit = {}): JSONObject {

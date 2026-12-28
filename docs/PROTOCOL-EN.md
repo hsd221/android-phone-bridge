@@ -225,6 +225,8 @@ Filtering happens after dequeue and only helps with `maxNodes`. When traversal i
 
 For `phone_tap` and `phone_input`, a known `target` works without a prior UI read. It requires a `phone_ui` grant, the action's grant, and app read and operation permissions. The target must exactly match the text, description, or full view ID (case-sensitive) of one enabled, non-password control supporting the action in the expected foreground app. There is no fallback to coordinates or focus.
 
+Some list rows put the label on a child and handle taps on a container. Use `{"packageName":"com.example.app","target":"Details","allowClickableParent":true}` for a short tap. The matching node takes priority if clickable. Otherwise the nearest clickable ancestor handles the tap. Every node along that path must be visible, enabled, in the same app and window, and outside password fields. Multiple eligible matches still return `AMBIGUOUS_TARGET`. The phone rechecks the label and path before dispatch. This option is off by default and requires `phone_tap` with `target` and a duration below 500 ms.
+
 `query` and `target` allow 1–200 non-blank characters; `nodeId` allows 1–100; `text` in `phone_input` and `phone_set_clipboard` allows up to 10,000—all measured in **UTF-16 code units** (e.g., `"𠮷"` counts as 2) and validated on both Bridge and phone.
 
 `waitMs` (`0`–`5000`, default `0`) polls the active UI read-only until a `query` match or exact `target` appears (ordinary `query` returns an empty list on no match, whereas timed-out waits or missing `target` return `UI_NOT_FOUND`).

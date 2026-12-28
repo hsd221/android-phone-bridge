@@ -55,6 +55,23 @@ private val layoutClasses = setOf("android.view.View", "android.view.ViewGroup",
     "android.widget.LinearLayout", "android.widget.RelativeLayout")
 private val stableFields = labels + defaultFalse + listOf("packageName", "className", "enabled")
 
+/** 遍历先访问父节点。只沿同一窗口中连续可见、可用的路径继承最近可点击层级。 */
+internal class ClickableAncestors(private val app: String, private val windowId: Int) {
+    private val depths = mutableMapOf<List<Int>, Int>()
+
+    fun record(path: List<Int>, row: JSONObject, window: Int): Int? {
+        if (window != windowId || row.optString("packageName") != app || !row.optBoolean("enabled") ||
+            row.optBoolean("password")) return null
+        val depth = when {
+            row.optBoolean("clickable") -> path.size
+            path.isEmpty() -> return null
+            else -> depths[path.dropLast(1)] ?: return null
+        }
+        depths[path] = depth
+        return depth
+    }
+}
+
 /** 只保留上一帧。每次读取都会产生新的编号和时间戳，不能把它们当作界面变化。 */
 internal class UiStability(private val durationMs: Long) {
     private var previous: JSONObject? = null
@@ -128,6 +145,8 @@ internal class UiQuery(
     val expectedPackage: String? = args.opt("packageName") as? String,
 ) {
     val target = args.opt("target") as? String
+    val allowClickableParent = tool == "phone_tap" && target != null && args.optInt("durationMs") < 500 &&
+        args.optBoolean("allowClickableParent")
     private val condition = tool == "phone_batch"
     val compact = args.optBoolean("compact")
     val maxNodes = when {
@@ -145,7 +164,7 @@ internal class UiQuery(
     fun matches(node: JSONObject, plainContainer: Boolean = false, rootPackage: String? = expectedPackage): Boolean {
         if (condition && (node.optString("packageName") != rootPackage || node.optBoolean("password"))) return false
         if (target != null) {
-            return (condition || (node.optString("packageName") == expectedPackage && node.optBoolean(action))) &&
+            return (condition || (node.optString("packageName") == expectedPackage && (allowClickableParent || node.optBoolean(action)))) &&
                 node.optBoolean("enabled") && !node.optBoolean("password") && labels.any { node.opt(it) == target }
         }
         if (args.optBoolean("actionableOnly") && (!node.optBoolean("enabled") || actions.none { node.optBoolean(it) })) return false

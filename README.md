@@ -240,7 +240,7 @@ Exposes **23 MCP tools** covering device perception, UI interaction, file transf
 | | `phone_media_read` | Read a `phone_media` URI with a custom byte budget and optional thumbnails for oversized images |
 | | `phone_location` | Read current coordinates and accuracy (background reads require "Allow all the time" location) |
 | **Actions & Control** | `phone_open_app` | Launch an authorized app by package name |
-| | `phone_tap` | Tap or long-press (50–2000 ms) by `nodeId`, unique exact `target`, or physical `x,y` |
+| | `phone_tap` | Tap or long-press (50–2000 ms) by `nodeId`, unique exact `target`, or physical `x,y`. Short target taps can opt into `allowClickableParent` |
 | | `phone_swipe` | Two-point swipe in physical screen coordinates |
 | | `phone_gesture` | Separately authorized continuous drag (`holdMs`), multi-point path, and two-finger pinch/zoom (`secondPath`) |
 | | `phone_input` | Set text on focused, `nodeId`, or `target` editable control (without auto-submit) |

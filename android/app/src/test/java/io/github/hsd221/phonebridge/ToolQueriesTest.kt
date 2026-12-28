@@ -185,6 +185,40 @@ class ToolQueriesTest {
         assertFalse(UiQuery(JSONObject(args.toString()).put("target", "Cont"), "phone_tap").matches(node()))
     }
 
+    @Test fun clickableParentOnlyAppliesToShortTapsOnExactLabels() {
+        val args = JSONObject().put("packageName", app).put("target", "Continue").put("allowClickableParent", true)
+        validateToolArguments("phone_tap", args)
+        for ((tool, invalid) in listOf(
+            "phone_input" to JSONObject(args.toString()).put("text", "test"),
+            "phone_tap" to JSONObject(args.toString()).put("durationMs", 500),
+            "phone_tap" to JSONObject(args.toString()).put("allowClickableParent", 1),
+            "phone_tap" to JSONObject().put("packageName", app).put("x", 1).put("y", 1).put("allowClickableParent", true),
+            "phone_tap" to JSONObject().put("packageName", app).put("nodeId", "old").put("allowClickableParent", true),
+        )) assertThrows(ToolFailure::class.java) { validateToolArguments(tool, invalid) }
+    }
+
+    @Test fun nearestClickableAncestorStaysWithinVisibleAuthorizedBranch() {
+        val ancestors = ClickableAncestors(app, 10)
+        fun label() = node().put("clickable", false)
+        assertEquals(0, ancestors.record(emptyList(), node(), 10))
+        assertEquals(1, ancestors.record(listOf(0), node(), 10))
+        assertEquals(0, ancestors.record(listOf(1), label(), 10))
+        assertEquals(1, ancestors.record(listOf(0, 0), label(), 10))
+        assertEquals(1, ancestors.record(listOf(0, 0, 1), label(), 10))
+        assertEquals(3, ancestors.record(listOf(0, 0, 2), node(), 10))
+        // 不可见的父节点不会进入索引，其子节点不得跨过缺失的层级向上查找。
+        assertNull(ancestors.record(listOf(2, 0), label(), 10))
+        assertNull(ancestors.record(listOf(3), node(), 11))
+        assertNull(ancestors.record(listOf(3, 0), label(), 10))
+        val barriers = listOf(label().put("enabled", false), label().put("password", true),
+            label().put("packageName", "com.example.other"))
+        assertEquals(1, ancestors.record(listOf(4), node(), 10))
+        for ((index, barrier) in barriers.withIndex()) {
+            assertNull(ancestors.record(listOf(4, index), barrier, 10))
+            assertNull(ancestors.record(listOf(4, index, 0), label(), 10))
+        }
+    }
+
     @Test fun readPolicyIsScopedToOneTraversalAndRejectsRevocationBeforeReturning() {
         val enabled = AccessPolicy(tools = setOf("phone_ui"), apps = mapOf(app to AppAccess(read = true)))
         var current = enabled

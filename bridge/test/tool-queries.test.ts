@@ -98,6 +98,17 @@ test('unique targets cannot be combined with stale IDs, coordinates or unbounded
   }
 });
 
+test('clickable parents are opt-in for exact short taps only', () => {
+  const args = { ...app, target: 'Details', allowClickableParent: true };
+  assert.deepEqual(toolInputs.phone_tap.parse(args), args);
+  assert(toolInputs.phone_batch.safeParse({ steps: [{ tool: 'phone_tap', args }] }).success);
+  assert(!toolInputs.phone_input.safeParse({ ...args, text: 'test' }).success);
+  for (const invalid of [
+    { ...args, durationMs: 500 }, { ...args, allowClickableParent: 1 },
+    { ...app, x: 10, y: 20, allowClickableParent: true }, { ...app, nodeId: 'old', allowClickableParent: true },
+  ]) assert(!toolInputs.phone_tap.safeParse(invalid).success);
+});
+
 test('MCP advertises focused reads and validates exclusive targets before calling the phone', async () => {
   const sent: unknown[] = [];
   const server = createMcpServer(async (name, args) => {

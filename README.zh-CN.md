@@ -241,7 +241,7 @@ flowchart LR
 | | `phone_media_read` | 按 `phone_media` 返回的 URI 读取图片或视频，可指定字节上限，图片超限可选缩略图 |
 | | `phone_location` | 获取设备当前经纬度与精度（后台读取需“始终允许”定位） |
 | **交互与控制** | `phone_open_app` | 启动已授权包名的应用 |
-| | `phone_tap` | 通过 `nodeId`、唯一精确 `target` 或物理坐标点击 / 长按（50–2000 ms） |
+| | `phone_tap` | 通过 `nodeId`、唯一精确 `target` 或物理坐标点击 / 长按（50–2000 ms）。短按 `target` 可开启 `allowClickableParent` 点击最近的可点父级 |
 | | `phone_swipe` | 物理坐标两点滑动 |
 | | `phone_gesture` | 独立授权的连续手势：原地长按拖动（`holdMs`）、多段折线、双指缩放 |
 | | `phone_input` | 向焦点、`nodeId` 或 `target` 控件输入文本（不自动提交） |

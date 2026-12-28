@@ -224,6 +224,8 @@ Authorization: Bearer <phone-token>
 
 `phone_tap` 与 `phone_input` 的 `target` 区分大小写，要求与文字、描述或完整资源 ID 精确匹配。已知目标时可直接操作，无需先调用 `phone_ui`。必须具备 `phone_ui` 与操作工具授权及目标应用读写授权，仅匹配预期前台内唯一、已启用、非密码且支持该动作的控件，不回退坐标或焦点。
 
+有些列表项的文字在子控件上，点击动作由外层容器处理。短按可用 `{"packageName":"com.example.app","target":"详情","allowClickableParent":true}`。匹配节点本身可点击时仍点击它，否则只向上找到最近的可点击容器。路径须在同一应用和窗口，连续可见、已启用且不含密码控件。多个有效匹配仍报 `AMBIGUOUS_TARGET`，派发前会重新核验文字和路径。此选项默认关闭，仅可用于指定 `target` 且 `durationMs` 小于 500 的 `phone_tap`。
+
 长度限制：`query` 与 `target` 为 1–200 非空白字符，`nodeId` 为 1–100，输入与写剪贴板的 `text` 上限 10000，均按 **UTF-16 代码单元**计算（如“𠮷”计 2 单元），两端分别校验。
 
 读屏带 `query`、点击或输入带 `target` 时可指定 `waitMs`（0–5000，默认 0）只读等待目标出现；普通 `query` 无命中返回空列表，等待超时或精确 `target` 缺失返回 `UI_NOT_FOUND`。

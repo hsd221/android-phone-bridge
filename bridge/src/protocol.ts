@@ -86,11 +86,14 @@ const singleInputs = {
     .refine(validImageOptions, 'thumbnailMaxDimension requires onOversize=thumbnail'),
   phone_open_app: z.object({ packageName }).strict(),
   phone_tap: z.object({ packageName, ...nodeTarget, x: point.optional(), y: point.optional(),
+    allowClickableParent: z.boolean().optional().describe('Short target taps only. Use the nearest clickable ancestor if the matching label cannot be tapped.'),
     // Keep omitted durations off the wire so older APKs can still accept taps.
     durationMs: z.number().int().min(50).max(2000).optional() }).strict()
     .refine(v => validTarget(v) && (v.nodeId !== undefined || v.target !== undefined
       ? v.x === undefined && v.y === undefined : v.x !== undefined && v.y !== undefined),
     'Use one of nodeId, target or x+y. Only target supports waits')
+    .refine(v => v.allowClickableParent === undefined || (v.target !== undefined && (v.durationMs ?? 50) < 500),
+      'allowClickableParent requires target and durationMs below 500')
     .refine(validTiming, invalidTiming),
   phone_swipe: z.object({ packageName, fromX: point, fromY: point, toX: point, toY: point,
     durationMs: z.number().int().min(100).max(2000).default(400) }).strict(),

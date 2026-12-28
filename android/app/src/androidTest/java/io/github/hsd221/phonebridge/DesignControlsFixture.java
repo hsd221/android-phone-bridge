@@ -38,7 +38,14 @@ public class DesignControlsFixture extends Activity {
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
         body.setPadding(16, 16, 16, 16);
-        body.addView(status);
+        LinearLayout outer = new LinearLayout(this);
+        LinearLayout inner = new LinearLayout(this);
+        outer.setOnClickListener(view -> updateStatus(status, "outer clicked"));
+        inner.setOnClickListener(view -> updateStatus(status, "inner clicked"));
+        status.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
+        inner.addView(status);
+        outer.addView(inner);
+        body.addView(outer);
         TextView touch = new TextView(this);
         touch.setTextSize(14);
         touch.setSingleLine(true);
