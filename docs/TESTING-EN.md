@@ -68,7 +68,8 @@ npm run test:android -- emulator-5554 --shizuku
 
 - **Permission management (`PermissionManagementTest`)**: 6 instrumentation tests covering search, multi-select across filters, rotation, batch actions, **Enable all listed apps**, keyboards, Allowlist/Blocklist/YOLO switching, list restoration, and notification filtering; with `--shizuku`, also verifies discovering at least one hidden package absent from the regular launcher list.
 - **Network drop recovery**: Disables emulator Wi-Fi and cellular data mid-session, restores them without reopening the UI, and verifies automatic WebSocket reconnection and subsequent MCP execution.
-- **Interaction design (`DesignImprovementsTest`)**: Uses a separate fixture with an invisible parent containing visible virtual children to verify traversal and node actions over live MCP, alongside node/coordinate long-press, `HOME`/`BACK`/`ENTER`/`TAB`, screenshot scaling ratios, package change checks, per-app operation denials, and pause rejection.
+- **Interaction design (`DesignImprovementsTest`)** uses a separate fixture over live MCP to check visible children under invisible parents, wrapper filtering, selection and check states, stability waits, batch conditions and the nearest clickable parent. It also checks long presses on controls and coordinates, `HOME`/`BACK`/`ENTER`/`TAB`, screenshot scaling ratios, package changes, per-app operation denials, and pauses.
+- **Screenshot retries** use JVM `ScreenshotTest` to simulate window events during capture and compression, verifying a single retry and stops on changed windows, denials, and cancellation. `DesignImprovementsTest` simulates a same-window change during Android system capture. `DeviceSmokeTest` checks thumbnail output and app access denial with the option enabled.
 
 ### 2. Cold-Boot Background Recovery
 ```sh

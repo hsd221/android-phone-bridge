@@ -13,7 +13,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -251,6 +253,26 @@ class DesignImprovementsTest {
         throw AssertionError("Window never stabilized for phone_screenshot after accessibility recovery")
     }
 
+    private suspend fun verifySameWindowRecapture() {
+        suspend fun capture(retry: Boolean) = withContext(Dispatchers.Main) {
+            val service = requireNotNull(PhoneAccessibilityService.instance)
+            val args = JSONObject().put("maxDimension", 256).put("retryOnUiChange", retry)
+            service.screenshot(args, {}) { app ->
+                assertEquals(fixturePackage, app)
+                // 首帧读取窗口标识后，模拟同一窗口的变更事件。截取、丢弃和重新编码都走系统截图路径。
+                service.invalidate()
+            }
+        }
+        delay(600)
+        val failure = runCatching { capture(false) }.exceptionOrNull()
+        assertEquals("UI_CHANGED", (failure as? ToolFailure)?.code)
+        delay(600)
+        val frame = capture(true)
+        assertEquals("image/png", frame.getString("mimeType"))
+        assertTrue(frame.getInt("sizeBytes") > 0)
+        note("PASS: a simulated same-window change discards a real capture and opt-in retry returns a fresh frame.")
+    }
+
     private suspend fun lockScreenAndPolicy() {
         val keyguard = context.getSystemService(KeyguardManager::class.java)
         val power = context.getSystemService(PowerManager::class.java)
@@ -468,6 +490,12 @@ class DesignImprovementsTest {
             assertEquals("accessibility", parentTap.getString("path"))
             fixtureStatus("inner clicked")
             note("PASS: exact label taps use only the nearest clickable parent when explicitly requested.")
+            val originalLabel = filtered.single { it.optString("description") == "fixture status" }
+            val settled = nodes(ok("phone_ui", JSONObject().put("query", "fixture status")
+                .put("waitForStableMs", 400).put("waitMs", 4000))).single()
+            assertTrue(settled.optBoolean("selected"))
+            assertTrue(settled.getJSONArray("bounds").getInt(0) > originalLabel.getJSONArray("bounds").getInt(0))
+            note("PASS: stable UI read includes the delayed layout shift and selection change.")
             note("Synthetic coordinate long press: x=${point.getInt("x")}, y=${point.getInt("y")}, duration=700ms")
             ok("phone_tap", JSONObject(point.toString()).put("durationMs", 700))
             fixtureStatus("coordinate long pressed")
@@ -481,6 +509,7 @@ class DesignImprovementsTest {
             assertTrue(screenshot.getDouble("scaleX") in 0.0..1.0)
             assertFalse(screenshot.has("base64"))
             note("PASS: screenshot metadata maps scaled pixels to display pixels.")
+            verifySameWindowRecapture()
             tapNode("description", "fixture first input")
             inputReady()
             ok("phone_input", JSONObject().put("packageName", fixturePackage).put("text", "synthetic form input"))

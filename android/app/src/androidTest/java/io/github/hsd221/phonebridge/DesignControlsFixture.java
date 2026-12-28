@@ -41,7 +41,16 @@ public class DesignControlsFixture extends Activity {
         LinearLayout outer = new LinearLayout(this);
         LinearLayout inner = new LinearLayout(this);
         outer.setOnClickListener(view -> updateStatus(status, "outer clicked"));
-        inner.setOnClickListener(view -> updateStatus(status, "inner clicked"));
+        inner.setOnClickListener(view -> {
+            updateStatus(status, "inner clicked");
+            // 模拟图片稍后加载完成，已出现的选项位置和选中态随之变化。
+            status.postDelayed(() -> {
+                LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) status.getLayoutParams();
+                params.leftMargin = 24;
+                status.setLayoutParams(params);
+                status.setSelected(true);
+            }, 150);
+        });
         status.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
         inner.addView(status);
         outer.addView(inner);
