@@ -56,6 +56,17 @@ test('container filtering is opt-in for standalone and batched UI reads', () => 
   assert.deepEqual(toolInputs.phone_ui.parse({ compact: true }), { maxNodes: 300, compact: true });
 });
 
+test('one-shot screenshot retry is optional, boolean, and scoped to screenshots', () => {
+  assert.deepEqual(toolInputs.phone_screenshot.parse({}), { maxDimension: 1080 });
+  for (const retryOnUiChange of [false, true, 'yes', 1, null]) {
+    const args = { retryOnUiChange };
+    const valid = typeof retryOnUiChange === 'boolean';
+    assert.equal(toolInputs.phone_screenshot.safeParse(args).success, valid);
+    assert.equal(toolInputs.phone_batch.safeParse({ mode: 'parallel', steps: [{ tool: 'phone_screenshot', args }] }).success, valid);
+    assert(!toolInputs.phone_tap.safeParse({ ...app, x: 10, y: 20, ...args }).success);
+  }
+});
+
 test('stability waits require a usable timeout and fresh targets for actions', () => {
   for (const name of ['phone_ui', 'phone_tap', 'phone_input'] as const) {
     const base = name === 'phone_ui' ? {} : { ...app, target: 'Save', ...(name === 'phone_input' && { text: 'demo' }) };

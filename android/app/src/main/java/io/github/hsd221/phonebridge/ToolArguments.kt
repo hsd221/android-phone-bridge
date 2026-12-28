@@ -97,7 +97,9 @@ internal fun validateToolArguments(tool: String, args: JSONObject) {
             validateSelector(args, "query"); range("maxNodes", 1, 500)
             if (args.has("waitMs") && !args.has("query") && !args.has("waitForStableMs")) invalidArgument("waitMs")
         }
-        "phone_screenshot" -> (imageOptions + "maxDimension").also { range("maxDimension", 256, 1440); imageLimits(true) }
+        "phone_screenshot" -> (imageOptions + setOf("maxDimension", "retryOnUiChange")).also {
+            range("maxDimension", 256, 1440); imageLimits(true)
+        }
         "phone_open_app", "phone_back" -> setOf("packageName")
         "phone_key" -> setOf("key", "packageName").also {
             if (args.opt("key") !is String || args.getString("key") !in setOf("HOME", "BACK", "ENTER", "TAB")) invalidArgument("key")
@@ -117,7 +119,7 @@ internal fun validateToolArguments(tool: String, args: JSONObject) {
         else -> throw ToolFailure("UNKNOWN_TOOL", text(R.string.err_unknown_tool))
     }
     args.requireOnly(keys)
-    for (key in listOf("compact", "includeSystem", "actionableOnly", "collapseContainers")) {
+    for (key in listOf("compact", "includeSystem", "actionableOnly", "collapseContainers", "retryOnUiChange")) {
         if (args.has(key) && args.opt(key) !is Boolean) invalidArgument(key)
     }
     if ("packageName" in keys && (tool != "phone_key" || args.has("packageName"))) requirePackage(args.opt("packageName"))

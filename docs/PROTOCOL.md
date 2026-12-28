@@ -160,6 +160,8 @@ Authorization: Bearer <phone-token>
 - `phone_location`：获取经纬度、精度与时间戳。
 - `phone_ui`：读取当前可见窗口的无障碍节点树。保留不可见父容器中的可见子控件，输出 `clickable` 与 `longClickable`，过滤隐藏节点，受节点上限与可见窗口/控件应用授权限制。
 - `phone_screenshot`：截取当前屏幕 PNG，可选择超限时返回 JPEG 缩略图。返回 `base64`、图片与屏幕尺寸，`scaleX`、`scaleY` 按实际输出图计算。
+  - 默认遇到 `UI_CHANGED` 即丢弃截图并报错。只读预览可传 `retryOnUiChange: true`，在同一窗口发生变化时丢弃第一张，等待 600 毫秒后重新核验授权并最多重拍一次。前台应用、活动窗口 ID、可见窗口集合及所属应用都必须与首次一致。锁屏、撤权、取消、系统拒绝或第二次失败时停止，不会重放批次或操作。
+  - MCP 直接返回一个图片块，文本元数据不包含 Base64。图片是否另存为文件由客户端决定。
 - `phone_open_app`：启动已授权包名的应用。
 - `phone_tap` 接受 `nodeId`、精确 `target` 或物理坐标 `x,y`，三选一。`durationMs` 允许 50–2000 毫秒，默认 50。坐标模式按指定时长按住，是否触发长按取决于系统和应用。节点模式（含 `target`）在 `durationMs >= 500` 时调用 `ACTION_LONG_CLICK`，否则调用 `ACTION_CLICK`。不支持该动作时返回 `ACTION_UNAVAILABLE`。
 - `phone_swipe`：按屏幕物理坐标两点滑动。
@@ -382,6 +384,7 @@ Bridge 超时或调用方中断时会发送取消帧：
 | `RESULT_TOO_LARGE` | 批量返回数据超过 10 MiB 上限。 |
 | `UI_NOT_FOUND` | 未找到精确目标，或 `waitMs` 等待超时。 |
 | `UI_UNSTABLE` | 等待超时时有匹配节点，但未能连续稳定指定时长。 |
+| `UI_CHANGED` | 读屏、截图或步骤条件核验期间界面已变。请先重新确认当前页面。 |
 | `AMBIGUOUS_TARGET` | 命中多个控件，需读屏后改用 `nodeId`。 |
 | `UI_TRUNCATED` | 遍历不完整，无法验证唯一性。请读屏后选用当前 `nodeId`。 |
 | `STALE_NODE` | 界面变化导致 `nodeId` 失效。 |

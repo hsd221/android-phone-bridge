@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.net.Uri
 import android.util.Base64
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -54,6 +55,48 @@ internal fun compressThumbnail(source: Bitmap, args: JSONObject, maxBytes: Long,
         } finally { if (scaled !== source) scaled.recycle() }
         longest = maxOf(width, height) / 2
         if (longest == 0) throw ToolFailure("THUMBNAIL_UNAVAILABLE", text(R.string.err_thumbnail))
+    }
+}
+
+internal data class ScreenshotWindow(
+    val packageName: String, val windowId: Int, val epoch: Long, val owners: Map<Int, String> = emptyMap(),
+) {
+    fun sameWindow(other: ScreenshotWindow) =
+        packageName == other.packageName && windowId == other.windowId && owners == other.owners
+}
+
+/** 每次 window() 都要核验请求、设备和所有可见窗口。只重拍同一窗口内发生变化的截图。 */
+internal suspend fun <T> captureScreenshot(
+    retryOnUiChange: Boolean,
+    window: () -> ScreenshotWindow,
+    onApp: (String) -> Unit = {},
+    pause: suspend () -> Unit = { delay(600) },
+    capture: suspend (verify: () -> Unit) -> T,
+): T {
+    var start = window()
+    onApp(start.packageName)
+    var retried = false
+    while (true) {
+        var transient = false
+        fun verify() {
+            val current = window()
+            if (start == current) return
+            transient = start.sameWindow(current)
+            throw ToolFailure("UI_CHANGED", text(R.string.err_screenshot_window_changed))
+        }
+        try {
+            val result = capture(::verify)
+            verify()
+            return result
+        } catch (failure: ToolFailure) {
+            if (!retryOnUiChange || retried || !transient || failure.code != "UI_CHANGED") throw failure
+            retried = true
+            // 给系统截图限频留出间隔，期间仍受原请求的取消和超时约束。
+            pause()
+            val next = window()
+            if (!start.sameWindow(next)) throw failure
+            start = next
+        }
     }
 }
 

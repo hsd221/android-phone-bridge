@@ -81,6 +81,7 @@ const singleInputs = {
     .refine(v => v.waitMs === undefined || v.query !== undefined || v.waitForStableMs !== undefined, 'waitMs requires query or waitForStableMs')
     .refine(validTiming, invalidTiming),
   phone_screenshot: z.object({ maxDimension: z.number().int().min(256).max(1440).default(1080),
+    retryOnUiChange: z.boolean().optional().describe('On UI_CHANGED, discard the frame and retry once in the same authorized app and window.'),
     maxBytes: inlineBytes.optional(), ...imageOptions }).strict()
     .refine(validImageOptions, 'thumbnailMaxDimension requires onOversize=thumbnail'),
   phone_open_app: z.object({ packageName }).strict(),

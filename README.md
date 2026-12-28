@@ -233,7 +233,7 @@ Exposes **23 MCP tools** covering device perception, UI interaction, file transf
 | | `phone_device_info` | Model, Android version, security patch, battery, display dimensions/density, locale, and time zone |
 | | `phone_apps` | Search launchable apps by label or package substring with pagination and compact output |
 | | `phone_ui` | Read controls and selection states, filter with `query` or `actionableOnly`, and wait with `waitMs`. Use `collapseContainers: true` to omit plain wrappers or `textOnly: true` for labels |
-| | `phone_screenshot` | Capture a PNG or optional JPEG thumbnail with `scaleX` / `scaleY` ratios for physical coordinate mapping |
+| | `phone_screenshot` | Capture a PNG or optional JPEG thumbnail with `scaleX` / `scaleY`. Enable `retryOnUiChange` to retry once after a change in the same window |
 | | `phone_notifications` | Read active notification titles and snippets from authorized apps |
 | | `phone_clipboard` | Read clipboard text while unlocked (background reads supported via authorized non-root Shizuku) |
 | | `phone_media` | List shared image/video metadata |

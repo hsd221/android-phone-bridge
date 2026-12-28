@@ -234,7 +234,7 @@ flowchart LR
 | | `phone_device_info` | 机型、Android 版本、安全补丁、电量、屏幕物理参数、语言与时区 |
 | | `phone_apps` | 按名称或包名搜索已安装的可启动应用，支持分页与精简返回 |
 | | `phone_ui` | 读取可见控件和选中、勾选状态，支持 `query`、`actionableOnly` 和 `waitMs`。用 `collapseContainers: true` 省略空布局容器，只需文字时用 `textOnly: true` |
-| | `phone_screenshot` | 返回屏幕 PNG 截图或按需压缩的 JPEG 缩略图，附带 `scaleX` / `scaleY` 缩放比例 |
+| | `phone_screenshot` | 返回 PNG 或 JPEG 缩略图及 `scaleX` / `scaleY`。开启 `retryOnUiChange` 可在同一窗口变化时重拍一次 |
 | | `phone_notifications` | 读取已授权应用的活动通知标题与正文摘要 |
 | | `phone_clipboard` | 解锁状态下读取剪贴板文本（配合非 Root Shizuku 支持后台读取） |
 | | `phone_media` | 按图片 / 视频 / 全部列出共享媒体元数据 |

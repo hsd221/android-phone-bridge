@@ -72,7 +72,10 @@ class PhoneAccessibilityService : AccessibilityService() {
         }
     }
     /** No event-package filtering: inspect every interactive window and fail closed. */
-    fun authorizedRoot(tool: String, expectedPackage: String? = null): AccessibilityNodeInfo {
+    fun authorizedRoot(tool: String, expectedPackage: String? = null): AccessibilityNodeInfo =
+        authorizedRoot(tool, expectedPackage, null)
+
+    private fun authorizedRoot(tool: String, expectedPackage: String?, windowOwners: MutableMap<Int, String>?): AccessibilityNodeInfo {
         val policy = prefs.policy()
         policy.requireTool(tool)
         if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) throw ToolFailure("DEVICE_LOCKED", text(R.string.err_device_locked))
@@ -87,6 +90,7 @@ class PhoneAccessibilityService : AccessibilityService() {
             val windowRoot = window.root ?: throw ToolFailure("WINDOW_UNAVAILABLE", text(R.string.err_window_unverifiable, target, window.type))
             val owner = windowRoot.packageName?.toString() ?: throw ToolFailure("WINDOW_UNAVAILABLE", text(R.string.err_window_owner_unknown))
             authorizePackage(owner, operation, text(R.string.err_additional_window_context, target, window.type, window.isActive, window.isFocused, windowRoot.isVisibleToUser))
+            windowOwners?.put(windowRoot.windowId, owner)
         }
         return root
     }
@@ -330,15 +334,19 @@ class PhoneAccessibilityService : AccessibilityService() {
         return acceptedAction().put("key", key)
     }
     suspend fun screenshot(args: JSONObject, ensure: () -> Unit, onApp: (String) -> Unit = {}): JSONObject {
-        ensure()
-        val root = authorizedRoot("phone_screenshot")
-        onApp(root.packageName.toString())
-        val epoch = windowEpoch
-        fun checkWindow() {
+        val retry = args.optBoolean("retryOnUiChange")
+        fun window(): ScreenshotWindow {
             ensure()
-            authorizedRoot("phone_screenshot")
-            if (epoch != windowEpoch) throw ToolFailure("UI_CHANGED", text(R.string.err_screenshot_window_changed))
+            val owners = if (retry) mutableMapOf<Int, String>() else null
+            val root = authorizedRoot("phone_screenshot", null, owners)
+            return ScreenshotWindow(root.packageName.toString(), root.windowId, windowEpoch, owners.orEmpty())
         }
+        return captureScreenshot(retry, ::window, onApp) { checkWindow ->
+            captureFrame(args, ensure, checkWindow)
+        }
+    }
+
+    private suspend fun captureFrame(args: JSONObject, ensure: () -> Unit, checkWindow: () -> Unit): JSONObject {
         var captured: Bitmap? = null
         try {
             suspendCancellableCoroutine<Unit> { continuation ->
@@ -363,9 +371,7 @@ class PhoneAccessibilityService : AccessibilityService() {
             }
             val source = captured ?: throw ToolFailure("SCREENSHOT_UNAVAILABLE", text(R.string.err_screenshot_conversion_failed))
             // 压缩期间保留主线程处理暂停、撤权和窗口事件的能力。
-            val result = withContext(Dispatchers.Default) { encodeScreenshot(source, args, ensure) }
-            checkWindow()
-            return result
+            return withContext(Dispatchers.Default) { encodeScreenshot(source, args, ensure) }
         } finally { captured?.recycle() }
     }
 }

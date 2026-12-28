@@ -161,6 +161,8 @@ The protocol currently exposes 23 tools (authoritative Zod schemas live in `brid
 - `phone_location`: Reads device location (`latitude`, `longitude`, accuracy, timestamp).
 - `phone_ui`: Traverses visible windows' accessibility hierarchy. Keeps visible descendants inside `!isVisibleToUser` parents, exposes `clickable` and `longClickable`, omits hidden leaves, respects node/visit caps, and validates app access on windows and controls.
 - `phone_screenshot`: Captures a PNG or optional JPEG preview. Returns `base64`, image and display dimensions, `scaleX` and `scaleY` for the returned image.
+  - By default, `UI_CHANGED` discards the frame and fails the call. For read-only previews, `retryOnUiChange: true` discards the first frame on a change within the same window, waits 600 ms, rechecks access, and retries once at most. The active app, window ID, visible windows and their owners must still match. Locking, revoked access, cancellation, system rejection or a second failure stops capture. No action or batch is replayed.
+  - MCP returns one image block and omits Base64 from text metadata. The client decides whether to save the image to a file.
 - `phone_open_app`: Launches an authorized app by package name.
 - `phone_tap` accepts exactly one of `nodeId`, exact `target`, or physical `x,y`. Optional `durationMs` (50–2000 ms, default 50) sets how long to hold the coordinates. The system and app determine what counts as a long press. For nodes (including `target`), durations of 500 ms or more request `ACTION_LONG_CLICK`, shorter durations request `ACTION_CLICK`. Unsupported actions return `ACTION_UNAVAILABLE`.
 - `phone_swipe`: Linear swipe between physical screen coordinates.
@@ -383,6 +385,7 @@ Bridge sends explicit cancel frames on timeout or client abort:
 | `RESULT_TOO_LARGE` | Batch serialized result exceeded 10 MiB budget. |
 | `UI_NOT_FOUND` | Exact `target` missing or `waitMs` timed out without a match. |
 | `UI_UNSTABLE` | A match was present at timeout but did not stay stable for the requested interval. |
+| `UI_CHANGED` | The UI changed during a read, capture or step condition check. Inspect the current page again. |
 | `AMBIGUOUS_TARGET` | Multiple controls matched `target`; inspect `phone_ui` and use `nodeId`. |
 | `UI_TRUNCATED` | Incomplete traversal prevented uniqueness verification. Inspect `phone_ui` and use a fresh `nodeId`. |
 | `STALE_NODE` | `nodeId` is no longer valid because the UI snapshot changed. |

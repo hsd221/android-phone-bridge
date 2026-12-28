@@ -312,7 +312,7 @@ class DeviceSmokeTest {
             assertTrue(image.getInt("displayWidth") >= image.getInt("width"))
             assertTrue(image.getInt("displayHeight") >= image.getInt("height"))
             delay(600) // 两次系统截图需留出频率限制间隔。
-            val preview = ok("phone_screenshot", JSONObject().put("maxDimension", 720)
+            val preview = ok("phone_screenshot", JSONObject().put("maxDimension", 720).put("retryOnUiChange", true)
                 .put("maxBytes", 4096).put("onOversize", "thumbnail").put("thumbnailMaxDimension", 96))
             assertTrue(preview.getBoolean("thumbnail"))
             assertEquals("image/jpeg", preview.getString("mimeType"))
@@ -339,6 +339,7 @@ class DeviceSmokeTest {
             awaitForeground(settings, "Settings launch")
             denied("APP_DENIED", "phone_ui")
             denied("APP_DENIED", "phone_screenshot")
+            denied("APP_DENIED", "phone_screenshot", JSONObject().put("retryOnUiChange", true))
             assertTrue(settings in PhoneAccessibilityService.instance!!.deniedApps.snapshot())
             assertFalse(fullStatus().getJSONObject("apps").has(settings))
             prefs.setPermissions(mapOf(settings to AppAccess(read = true)), mode = AppMode.BLOCKLIST)
