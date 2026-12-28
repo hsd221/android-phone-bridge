@@ -192,6 +192,8 @@ These calls and phone-to-Bridge image transfers support `onOversize` (`error` by
 
 ### 3. Compact Results & Control Targeting
 
+Update the Android app and running Bridge together before using `collapseContainers`, `waitForStableMs`, step-level `waitFor`, `allowClickableParent` or `retryOnUiChange`. Update the local stdio client too if you use it. Existing requests work without these fields under protocol version 1. Older components may reject unknown parameters with `INVALID_ARGUMENT`. Never remove a precondition to retry an action automatically.
+
 The five tools below default to `compact: true` on MCP (HTTP and stdio), both standalone and in batches. When upgrading clients that rely on grants, versions, unlock diagnostics or full node fields, pass `{"compact":false}` explicitly, in the step's `args` for batches. Direct `/api/call` requests retain their original defaults (full standalone results and compact batch steps).
 
 | Tool | Compact Response |

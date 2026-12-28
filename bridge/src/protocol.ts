@@ -40,7 +40,7 @@ const nodeTarget = {
   nodeId: androidString(100).min(1).optional().describe('Latest phone_ui only.'),
   target: query.describe('Unique exact text/description/viewId, case-sensitive.'),
   waitMs: waitMs.describe('Requires target. Fixed delay via phone_batch.'),
-  waitForStableMs,
+  waitForStableMs: waitForStableMs.describe('Requires target. Wait for stable bounds and state. Must be below waitMs (default 5000).'),
 };
 function validTarget(v: UiTiming & { nodeId?: string | undefined; target?: string | undefined }) {
   return v.target === undefined ? v.waitMs === undefined && v.waitForStableMs === undefined : v.nodeId === undefined;
@@ -128,7 +128,7 @@ export const batchInputFor = (inputs: Record<SingleTool, z.ZodObject>) => z.obje
     tool: z.enum(batchTools),
     args: z.record(z.string(), z.unknown()).optional().describe('Tool inputs only. No step references.'),
     delayMs: z.number().int().min(0).max(5000).optional().describe('Pause before step, outside args.'),
-    waitFor: stepCondition.optional().describe('Sequence only. After delayMs, check UI before this step. Requires phone_ui. Failure stops the batch.'),
+    waitFor: stepCondition.optional().describe('Sequence only, phone_ui required. After delayMs, check query, target or stability alone. Failure stops before this step.'),
   }).strict()).min(1).max(8),
 }).strict().superRefine((batch, ctx) => {
   if (batch.steps.length > 8) return;

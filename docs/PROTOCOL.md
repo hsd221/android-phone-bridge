@@ -191,6 +191,8 @@ Authorization: Bearer <phone-token>
 
 ### 3. 精简返回与控件定位
 
+使用 `collapseContainers`、`waitForStableMs`、步骤 `waitFor`、`allowClickableParent` 或 `retryOnUiChange` 前，请同步更新 Android 应用和常驻 Bridge，使用 stdio 时也要更新本地客户端。这些选项都可省略，协议版本仍为 1。旧端可能以 `INVALID_ARGUMENT` 拒绝未知参数。请勿删掉前置条件后自动重试操作。
+
 下列五个工具在 MCP（HTTP 和 stdio）单独调用和批量步骤中默认使用 `compact: true`。升级时，读取授权、版本、解锁诊断或完整节点等字段的客户端请显式传入 `{"compact":false}`，批量调用时放在对应步骤的 `args` 中。直连 `/api/call` 保持原有默认值，单独调用返回完整结果，批内默认精简。
 
 | 工具 | 精简内容 |

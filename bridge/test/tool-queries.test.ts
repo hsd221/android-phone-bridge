@@ -140,6 +140,9 @@ test('MCP advertises focused reads and validates exclusive targets before callin
     const hint = (name: string, field: string) =>
       (findTool(name).inputSchema.properties?.[field] as { description?: string })?.description ?? '';
     assert.match(hint('phone_ui', 'waitMs'), /query/);
+    assert.match(hint('phone_ui', 'waitForStableMs'), /bounds.*waitMs/);
+    assert.match(hint('phone_tap', 'allowClickableParent'), /target.*ancestor/);
+    assert.match(hint('phone_screenshot', 'retryOnUiChange'), /once.*window/);
     assert.match(description('phone_ui'), /textOnly.*compact=false/);
     assert.match(hint('phone_ui', 'compact'), /nodeId.*bounds/);
     assert.match(hint('phone_ui', 'collapseContainers'), /children/);
@@ -149,6 +152,7 @@ test('MCP advertises focused reads and validates exclusive targets before callin
     assert.match(hint('phone_media', 'compact'), /false.*relativePath/);
     for (const name of ['phone_tap', 'phone_input']) {
       assert.match(hint(name, 'waitMs'), /target/);
+      assert.match(hint(name, 'waitForStableMs'), /target/);
       assert.match(hint(name, 'target'), /exact.*viewId/i);
       assert.match(hint(name, 'nodeId'), /phone_ui/);
     }
@@ -262,6 +266,9 @@ test('MCP argument errors give short, one-based corrections without exposing val
     assert.match(await problem('phone_open_app', { packageName: 'private' }), /phone_apps/);
     assert.match(await problem('phone_input', { ...app, private: 'private' }), /text.*string/);
     assert.match(await problem('phone_batch', { steps: [{ tool: 'phone_status', args: { private: 'private' } }] }, 1), /argument.*compact/i);
+    assert.match(await problem('phone_batch', { steps: [
+      { tool: 'phone_status' }, { tool: 'phone_back', args: app, waitFor: { target: 'private', private: true } },
+    ] }, 2), /waitFor.*query.*target/);
     assert.match(await problem('phone_unlock', { private: 'private' }), /\{\}/);
     assert.match(await problem('phone_ui', { private: 'private' }), /textOnly/);
     assert.equal(calls, 0);
