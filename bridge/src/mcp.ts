@@ -85,7 +85,8 @@ function argumentHint(issue: z.ZodError['issues'][number], tool: ToolName, args?
     case 'unrecognized_keys': {
       const [, index] = issue.path;
       if (tool === 'phone_batch' && typeof index === 'number') {
-        if (field !== 'args') return 'Unknown argument. Use tool, args, delayMs';
+        if (field === 'waitFor') return 'Unknown condition. Use query or target, waitMs, waitForStableMs';
+        if (field !== 'args') return 'Unknown argument. Use tool, args, delayMs, waitFor';
         const step = Array.isArray(args?.steps) ? args.steps[index] : undefined;
         if (!step || typeof step.tool !== 'string' || !isTool(step.tool)) return 'Unknown argument';
         tool = step.tool;

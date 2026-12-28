@@ -15,6 +15,8 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -27,7 +29,7 @@ class PhoneAccessibilityService : AccessibilityService() {
     companion object { @Volatile var instance: PhoneAccessibilityService? = null; private set }
     private val prefs by lazy { BridgePrefs(this) }
     internal val deniedApps = DeniedApps()
-    private var uiEpoch = 0L
+    @Volatile private var uiEpoch = 0L
     private var windowEpoch = 0L
     private var snapshotEpoch = -1L
     private var snapshotWindow = -1
@@ -113,6 +115,19 @@ class PhoneAccessibilityService : AccessibilityService() {
     internal suspend fun queryUi(query: UiQuery, ensure: () -> Unit): JSONObject =
         query.await(ensure, { uiEpoch }) { readUi(query) }
 
+    /** 条件本身只读。目标定位或绑定 Shizuku 可能再次挂起，派发前仍须核验这次观察。 */
+    internal suspend fun awaitCondition(query: UiQuery, ensure: () -> Unit): () -> Unit {
+        val observed = session.guard(operation = false) {
+            val context = currentCoroutineContext()
+            queryUi(query) { context.ensureActive(); ensure() }
+            uiEpoch
+        }
+        return {
+            ensure()
+            if (instance !== this || observed != uiEpoch) throw ToolFailure("UI_CHANGED", text(R.string.err_ui_changed))
+        }
+    }
+
     private fun readUi(query: UiQuery): JSONObject {
         val access = UiReadPolicy(prefs::policy)
         val root = authorizedRoot("phone_ui", query.expectedPackage)
@@ -140,7 +155,7 @@ class PhoneAccessibilityService : AccessibilityService() {
                 .put("partiallyChecked", checked == AccessibilityNodeInfo.CHECKED_STATE_PARTIAL)
             val plainContainer = node.childCount > 0 && !node.isFocusable && !node.isAccessibilityFocused &&
                 !node.isHeading && node.stateDescription.isNullOrBlank()
-            if (!query.matches(row, plainContainer)) return@traverseUi false
+            if (!query.matches(row, plainContainer, root.packageName.toString())) return@traverseUi false
             val bounds = Rect().also(node::getBoundsInScreen)
             val id = "$snapshot:${nodes.length()}"
             paths[id] = path

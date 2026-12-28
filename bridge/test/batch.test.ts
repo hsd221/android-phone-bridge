@@ -37,6 +37,25 @@ test('one batch validates each step before dispatch, including inherited package
   ]) assert.equal(schema.safeParse(invalid).success, false, JSON.stringify(invalid));
 });
 
+test('sequence conditions are strict read checks that invalidate old IDs and never run in parallel', () => {
+  const guarded = (waitFor: unknown) => ({ tool: 'phone_tap', args: { x: 1, y: 2 }, waitFor });
+  const accepts = (...steps: unknown[]) => toolInputs.phone_batch.safeParse({ packageName, steps }).success;
+  for (const waitFor of [{ target: 'Ready' }, { query: 'Ready', waitMs: 0 },
+    { query: 'Done', waitMs: 1000, waitForStableMs: 100 }, { waitForStableMs: 100 }]) {
+    assert(accepts(tap, guarded(waitFor)));
+  }
+  for (const invalid of [{}, null, 'Ready', { target: ' ' }, { query: 'x'.repeat(201) },
+    { query: 'Saved', target: 'Saved' }, { target: 'Save', waitMs: -1 }, { waitMs: 150 },
+    { waitMs: 200, waitForStableMs: 200 }, { query: 'ok', unexpected: true }, { nodeId: 'old' }]) {
+    assert(!accepts(tap, guarded(invalid)));
+  }
+  const waitFor = { target: 'Ready' };
+  const byId = { tool: 'phone_tap', args: { nodeId: 'old' } };
+  assert(!accepts({ ...byId, waitFor }));
+  assert(!accepts({ ...status, waitFor }, byId));
+  assert(!toolInputs.phone_batch.safeParse({ mode: 'parallel', steps: [{ ...status, waitFor }] }).success);
+});
+
 test('MCP batch keeps successful binary content exactly once, including partial failure', async () => {
   const base64 = Buffer.from('synthetic batch image').toString('base64');
   const data = { mimeType: 'image/png', base64, width: 20 };

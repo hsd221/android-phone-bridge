@@ -18,6 +18,7 @@ import okhttp3.ConnectionPool
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.MediaType.Companion.toMediaType
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
@@ -165,6 +166,30 @@ class DesignImprovementsTest {
         context.startActivity(Intent().setClassName(fixturePackage, DesignControlsFixture::class.java.name)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         ui()
+    }
+
+    private fun verifyBatchConditions(point: JSONObject) {
+        fun tap() = JSONObject().put("tool", "phone_tap").put("args", point)
+        fun batch(vararg steps: JSONObject) = JSONObject().put("packageName", fixturePackage).put("steps", JSONArray(steps.toList()))
+        val missing = tap().put("waitFor", JSONObject().put("query", "Missing marker"))
+        val failed = mcp("phone_batch", batch(JSONObject().put("tool", "phone_status"), missing, tap())).getJSONObject("error")
+        assertEquals("UI_NOT_FOUND", failed.getString("code"))
+        assertEquals(2, failed.getInt("step"))
+        assertEquals(2, failed.getJSONArray("results").length())
+        assertTrue(failed.getJSONArray("results").getJSONObject(0).getBoolean("ok"))
+        assertFalse(failed.optBoolean("outcomeUnknown"))
+        fixtureStatus("fixture ready")
+        val ready = tap().put("waitFor", JSONObject().put("target", "fixture status")
+            .put("waitForStableMs", 250).put("waitMs", 4000))
+        prefs.setApp(fixturePackage, AppAccess(operate = true))
+        try { denied("APP_DENIED", "phone_batch", batch(tap(), ready)) }
+        finally { prefs.setApp(fixturePackage, AppAccess(read = true, operate = true)) }
+        fixtureStatus("fixture ready")
+        val results = ok("phone_batch", batch(ready)).getJSONArray("results")
+        assertEquals(1, results.length())
+        assertTrue(results.getJSONObject(0).getJSONObject("data").getBoolean("accepted"))
+        fixtureStatus("coordinate clicked")
+        note("PASS: UI conditions require read access, stop before missing targets and allow guarded taps.")
     }
 
     private fun accessibilityStatus(state: AccessibilityState, enabled: Boolean?) {
@@ -435,6 +460,7 @@ class DesignImprovementsTest {
             val button = nodes(ui()).first { it.optString("description") == "fixture coordinate control" }.getJSONArray("bounds")
             val point = JSONObject().put("packageName", fixturePackage)
                 .put("x", (button.getInt(0) + button.getInt(2)) / 2).put("y", (button.getInt(1) + button.getInt(3)) / 2)
+            verifyBatchConditions(point)
             note("Synthetic coordinate long press: x=${point.getInt("x")}, y=${point.getInt("y")}, duration=700ms")
             ok("phone_tap", JSONObject(point.toString()).put("durationMs", 700))
             fixtureStatus("coordinate long pressed")

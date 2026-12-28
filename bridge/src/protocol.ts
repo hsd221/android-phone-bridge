@@ -109,6 +109,13 @@ const operationTools = new Set<SingleTool>(['phone_unlock', 'phone_lock', 'phone
   'phone_gesture', 'phone_input', 'phone_back', 'phone_key', 'phone_set_clipboard', 'phone_file_transfer']);
 const batchTools = (Object.keys(singleInputs) as SingleTool[]).filter(name =>
   !['phone_lock', 'phone_unlock', 'phone_file_list', 'phone_file_transfer'].includes(name));
+const stepCondition = z.object({
+  query: query.describe('Visible text, description or viewId substring, ignoring case.'),
+  target: query.describe('One exact enabled label or viewId. No click required.'),
+  waitMs: waitMs.describe('0 checks once. Defaults to 0, or 5000 with waitForStableMs.'),
+  waitForStableMs,
+}).strict().refine(v => !(v.query && v.target) && Boolean(v.query || v.target || v.waitForStableMs),
+  'Use query or target, or waitForStableMs alone').refine(validTiming, invalidTiming);
 // MCP 可以扩展步骤的展示选项。两种入口共用同一套批次预检和副作用限制。
 export const batchInputFor = (inputs: Record<SingleTool, z.ZodObject>) => z.object({
   mode: z.enum(['sequence', 'parallel']).default('sequence'),
@@ -117,6 +124,7 @@ export const batchInputFor = (inputs: Record<SingleTool, z.ZodObject>) => z.obje
     tool: z.enum(batchTools),
     args: z.record(z.string(), z.unknown()).optional().describe('Tool inputs only. No step references.'),
     delayMs: z.number().int().min(0).max(5000).optional().describe('Pause before step, outside args.'),
+    waitFor: stepCondition.optional().describe('Sequence only. After delayMs, check UI before this step. Requires phone_ui. Failure stops the batch.'),
   }).strict()).min(1).max(8),
 }).strict().superRefine((batch, ctx) => {
   if (batch.steps.length > 8) return;
@@ -127,8 +135,8 @@ export const batchInputFor = (inputs: Record<SingleTool, z.ZodObject>) => z.obje
     const { tool } = step;
     const schema = inputs[tool];
     const reject = (message: string) => ctx.addIssue({ code: 'custom', path: ['steps', i], message });
-    if (batch.mode === 'parallel' && (operationTools.has(tool) || seen.has(tool) || step.delayMs !== undefined)) {
-      reject('Parallel steps must be distinct reads without delayMs');
+    if (batch.mode === 'parallel' && (operationTools.has(tool) || seen.has(tool) || step.delayMs !== undefined || step.waitFor)) {
+      reject('Parallel steps must be distinct reads without delayMs or waitFor');
     }
     seen.add(tool);
     if (tool === 'phone_media_read' || tool === 'phone_screenshot') {
@@ -136,7 +144,8 @@ export const batchInputFor = (inputs: Record<SingleTool, z.ZodObject>) => z.obje
       binary = true;
     }
     const args = { ...(batch.packageName && 'packageName' in schema.shape ? { packageName: batch.packageName } : {}), ...step.args };
-    if (stale && 'nodeId' in args) reject('Use target after a UI read or operation');
+    if (step.waitFor) stale = true;
+    if (stale && 'nodeId' in args) reject('Use target after waitFor, a UI read or an operation');
     if (tool === 'phone_ui' || operationTools.has(tool)) stale = true;
     const parsed = schema.safeParse(args);
     if (!parsed.success) {
@@ -178,7 +187,7 @@ export const toolDescriptions: Record<ToolName, string> = {
   phone_input: 'Type without submitting. Focus needs only packageName and text. Or add target (phone_ui grant) or nodeId.',
   phone_back: 'Back from expected foreground app.',
   phone_key: 'packageName checks foreground. All windows need operation access. ENTER may submit.',
-  phone_batch: 'Combine steps or delay one call. Share packageName. Sequence stops on error. Parallel reads only, no repeated tools or delayMs. After phone_ui/actions use target, never nodeId. One phone_screenshot or phone_media_read max. Never replay.',
+  phone_batch: 'Share packageName. Sequence stops on error. Guard a step with waitFor before acting. Parallel distinct reads only, no delayMs or waitFor. After phone_ui/waitFor/actions use target, never nodeId. One phone_screenshot or phone_media_read max. Never replay.',
 };
 const errorFields = {
   code: z.string().max(80), message: z.string().max(1000), outcomeUnknown: z.boolean().optional(),

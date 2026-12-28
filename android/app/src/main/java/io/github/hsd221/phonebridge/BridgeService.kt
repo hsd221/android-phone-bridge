@@ -275,8 +275,12 @@ class BridgeService : Service() {
             val check = { ensure(); step.authorize(prefs.policy(), packageName) }
             check()
             callNotifications.begin("$id:$index", step.tool, running = true)
+            val guarded = step.waitFor?.let { requireAccessibility(this).awaitCondition(it, check) }
+            guarded?.invoke()
             if (step.operation) onOperation()
-            tools.execute(step.tool, step.args, targets[index], check)
+            // 多段手势首次派发后会主动使快照失效，后续段沿用手势自己的窗口与授权检查。
+            val dispatchCheck = if (step.operation && step.tool != "phone_gesture") guarded ?: check else check
+            tools.execute(step.tool, step.args, targets[index], dispatchCheck)
         }
     }
 

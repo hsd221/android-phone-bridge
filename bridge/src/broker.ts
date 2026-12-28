@@ -77,8 +77,13 @@ export class PhoneBroker {
       } else if (usesImageDefault(tool, args)) Object.assign(parsed.data, { maxBytes: defaultImageBytes });
     }
     const operation = isOperation(tool, parsed.data);
-    if (batch && batch.steps.reduce((total, step) => total + (step.delayMs ?? 0), 0) >= this.timeoutMs) {
-      return failure('INVALID_ARGUMENT', 'Step delays exceed the request deadline');
+    if (batch) {
+      const minimum = batch.steps.reduce((time, step) => {
+        const stable = typeof step.args?.waitForStableMs === 'number' ? step.args.waitForStableMs : 0;
+        return batch.mode === 'parallel' ? Math.max(time, stable)
+          : time + (step.delayMs ?? 0) + (step.waitFor?.waitForStableMs ?? 0) + stable;
+      }, 0);
+      if (minimum >= this.timeoutMs) return failure('INVALID_ARGUMENT', 'Delays and stability waits exceed the request deadline');
     }
     const socket = this.socket;
     if (!this.online || !socket || !this.deviceId) return tool === 'phone_status'

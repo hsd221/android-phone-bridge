@@ -536,7 +536,8 @@ test('HTTP and stdio send one batch under one deadline and surface the exact fai
       args: ['--import', 'tsx', 'bridge/src/cli.ts', 'mcp', '--config', configPath] }));
     const calls: any[] = [];
     const args = { packageName: 'com.example.app', steps: [{ tool: 'phone_tap', args: { target: 'Submit' } },
-      { tool: 'phone_ui', args: { query: 'Saved', waitMs: 500 } }, { tool: 'phone_back' }] };
+      { tool: 'phone_ui', waitFor: { target: 'Details', waitMs: 1000, waitForStableMs: 200 },
+        args: { query: 'Saved', waitMs: 500 } }, { tool: 'phone_back' }] };
     const failed = { code: 'UI_NOT_FOUND', message: 'Synthetic timeout' };
     const error = { ...failed, step: 2, results: [{ ok: true, data: { accepted: true } }, { ok: false, error: failed }] };
     ws.on('message', raw => {
@@ -572,6 +573,10 @@ test('invalid late steps, oversized batches and parallel writes never dispatch a
     assert.match(refused.error.message, /steps\.1\.args/);
     assert.equal((await f.call('phone_batch', { mode: 'parallel', steps: [tap] })).error.code, 'INVALID_ARGUMENT');
     assert.equal((await f.call('phone_batch', { steps: [tap, { tool: 'phone_status', delayMs: 1000 }] })).error.code, 'INVALID_ARGUMENT');
+    assert.equal((await f.call('phone_batch', { steps: [tap, { ...tap, waitFor: { waitForStableMs: 1000 } }] })).error.code, 'INVALID_ARGUMENT');
+    const invalidGuard = await f.call('phone_batch', { steps: [tap, { ...tap, waitFor: { query: ' ', waitMs: 500 } }] });
+    assert.equal(invalidGuard.error.code, 'INVALID_ARGUMENT');
+    assert.equal(invalidGuard.error.step, 2);
     const large = await f.bridge.broker.call('phone_batch', { steps: Array(8).fill({
       tool: 'phone_set_clipboard', args: { text: 'x'.repeat(10000) },
     }) });

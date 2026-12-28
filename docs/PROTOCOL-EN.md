@@ -251,9 +251,23 @@ Default `mode` is `sequence`:
 
 This single MCP call launches an app, fills a field, taps Search and waits for the result label. Use `target` and `waitMs` for known unique controls. When the choice depends on the screen, inspect `phone_ui` first and use a fresh `nodeId` for the next action.
 
+Set `waitFor` alongside `args` on a sequence step. This step waits for “Edit profile” to appear and remain stable for 300 ms before tapping “Save”.
+
+```json
+{
+  "tool": "phone_tap",
+  "waitFor": {"target": "Edit profile", "waitMs": 3000, "waitForStableMs": 300},
+  "args": {"packageName": "com.example.app", "target": "Save"}
+}
+```
+
+`waitFor` reads the UI after `delayMs` and before dispatch. It requires `phone_ui` and app read access. The step's `packageName` takes priority over the batch default. With neither, the check uses the active app. Use `target` for a unique exact, enabled, visible label or view ID, even if it cannot be clicked. Alternatively, use `query` for any substring match or only `waitForStableMs` for page stability. Password nodes never match. The default is one check. Supply `waitMs` to poll, with the same timeout rules as above for stability.
+
+An unmet condition returns a step error with prior results and prevents that step and all subsequent steps from running. The check adds no step or node output. It invalidates old `nodeId` values for the current and following steps. A stable page can still have a different control at a fixed coordinate. Prefer `args.target` when possible.
+
 - **Upfront & per-step validation**: Both Bridge and phone validate all step schemas before starting; the phone pre-checks tool and explicit package grants before step 1 and re-checks grants, pauses, connection, and remaining deadline at each step. No nested batches; `phone_lock` and `phone_unlock` cannot run inside batches. `nodeId` cannot be used after a UI read or operation step within the same batch (use `target` instead).
 - **`sequence` mode**: Stops on the first error without rolling back completed steps; supports per-step `delayMs` (`0`–`5000`). All steps share the single request deadline.
-- **`parallel` mode**: Distinct read tools only, no operation tools or `delayMs`. After preflight, one failing read does not discard other read results.
+- **`parallel` mode** allows distinct reads only. It excludes actions, `delayMs`, and `waitFor`. After preflight, one failing read does not discard other read results.
 - **Binary & byte budgets**: At most one binary read (`phone_screenshot` or `phone_media_read`) per batch. Cumulative serialized UTF-8 result budget is 10 MiB (`RESULT_TOO_LARGE` if exceeded). MCP emits binary content blocks once and strips Base64 from text metadata.
 - **Return format**: On success, `data.results` returns `{ok, data}` per step in input order. On runtime failure, top-level `ok` is `false` (MCP `isError: true`) with 1-based `error.step` and partial `error.results`; preflight/timeout/disconnect failures may omit `results`, and uncertain side effects set `outcomeUnknown: true` (do not auto-replay).
 

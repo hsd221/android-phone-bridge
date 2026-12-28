@@ -17,12 +17,17 @@ private val compactTools = setOf("phone_status", "phone_apps", "phone_ui", "phon
 private val binaryTools = setOf("phone_screenshot", "phone_media_read")
 private const val MAX_BATCH_DATA = 10 * 1024 * 1024
 
-internal data class BatchStep(val tool: String, val args: JSONObject, val delayMs: Long) {
+internal data class BatchStep(val tool: String, val args: JSONObject, val delayMs: Long, val waitFor: UiQuery? = null) {
     val operation get() = tool in BridgeTools.operations
+    val minimumMs get() = delayMs + (waitFor?.args?.optLong("waitForStableMs") ?: 0L) + args.optLong("waitForStableMs")
 
     fun authorize(policy: AccessPolicy, localPackage: String) {
         policy.requireTool(tool)
-        if (args.has("target")) policy.requireTool("phone_ui")
+        if (waitFor != null || args.has("target")) policy.requireTool("phone_ui")
+        waitFor?.expectedPackage?.let {
+            if (it == localPackage) throw ToolFailure("APP_DENIED", text(R.string.err_app_local_only))
+            policy.requireApp(it)
+        }
         val app = args.opt("packageName") as? String ?: return
         if (app == localPackage) throw ToolFailure("APP_DENIED", text(R.string.err_app_local_only))
         policy.requireApp(app, operation = true)
@@ -45,6 +50,18 @@ internal class ToolBatch private constructor(val steps: List<BatchStep>, private
     companion object {
         const val MAX_STEPS = 8
 
+        private fun condition(step: JSONObject, app: String?): UiQuery? {
+            if (!step.has("waitFor")) return null
+            val args = step.optJSONObject("waitFor") ?: invalidArgument("waitFor")
+            args.requireOnly(setOf("query", "target", "waitMs", "waitForStableMs"))
+            validateSelector(args, "query")
+            validateSelector(args, "target")
+            validateUiTiming(args)
+            if (args.has("query") && args.has("target")) invalidArgument("waitFor")
+            if (!args.has("query") && !args.has("target") && !args.has("waitForStableMs")) invalidArgument("waitFor")
+            return UiQuery(args, "phone_batch", app)
+        }
+
         fun parse(input: JSONObject): ToolBatch {
             input.requireOnly(setOf("steps", "mode", "packageName"))
             val mode = input.opt("mode") ?: "sequence"
@@ -59,11 +76,11 @@ internal class ToolBatch private constructor(val steps: List<BatchStep>, private
             val steps = List(array.length()) { i ->
                 try {
                     val step = array.optJSONObject(i) ?: invalidArgument("steps")
-                    step.requireOnly(setOf("tool", "args", "delayMs"))
+                    step.requireOnly(setOf("tool", "args", "delayMs", "waitFor"))
                     val tool = step.opt("tool") as? String ?: invalidArgument("tool")
                     if (tool in setOf("phone_batch", "phone_unlock", "phone_lock", "phone_file_list", "phone_file_transfer")) invalidArgument("tool")
                     val operation = tool in BridgeTools.operations
-                    if (parallel && (operation || !seen.add(tool) || step.has("delayMs"))) invalidArgument("mode")
+                    if (parallel && (operation || !seen.add(tool) || step.has("delayMs") || step.has("waitFor"))) invalidArgument("mode")
                     if (tool in binaryTools) {
                         if (binary) invalidArgument("steps")
                         binary = true
@@ -76,10 +93,13 @@ internal class ToolBatch private constructor(val steps: List<BatchStep>, private
                         args.put("packageName", input.getString("packageName"))
                     }
                     if (tool in compactTools && !args.has("compact")) args.put("compact", true)
+                    val expected = args.opt("packageName") as? String ?: input.opt("packageName") as? String
+                    val waitFor = condition(step, expected)
+                    if (waitFor != null) stale = true
                     if (stale && args.has("nodeId")) invalidArgument("nodeId")
                     if (tool == "phone_ui" || operation) stale = true
                     validateToolArguments(tool, args)
-                    BatchStep(tool, args, boundedInt("delayMs", step.opt("delayMs") ?: 0, 0..5000).toLong())
+                    BatchStep(tool, args, boundedInt("delayMs", step.opt("delayMs") ?: 0, 0..5000).toLong(), waitFor)
                 } catch (failure: ToolFailure) {
                     throw ToolFailure(failure.code, failure.message, step = i + 1)
                 }
@@ -96,7 +116,8 @@ internal class ToolBatch private constructor(val steps: List<BatchStep>, private
     }
 
     fun checkDeadline(remainingMs: Long) {
-        if (steps.sumOf { it.delayMs } >= remainingMs) throw ToolFailure("EXPIRED", text(R.string.err_request_expired))
+        val minimum = if (parallel) steps.maxOf { it.minimumMs } else steps.sumOf { it.minimumMs }
+        if (minimum >= remainingMs) throw ToolFailure("EXPIRED", text(R.string.err_request_expired))
     }
 
     suspend fun execute(

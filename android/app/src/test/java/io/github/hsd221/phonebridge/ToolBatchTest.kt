@@ -66,6 +66,54 @@ class ToolBatchTest {
         assertEquals(8, ToolBatch.parse(batch(*Array(8) { status() })).steps.size)
     }
 
+    @Test fun conditionsRequireReadAccessAndAreCheckedBeforeAnyDispatch() {
+        val point = step("phone_tap", JSONObject().put("x", 1).put("y", 2))
+        fun guarded(condition: Any) = JSONObject(point.toString()).put("waitFor", condition)
+        val guard = JSONObject().put("target", "Ready").put("waitForStableMs", 200).put("waitMs", 1000)
+        val plan = ToolBatch.parse(sequence(point, guarded(guard).put("delayMs", 100)))
+        plan.authorize(policy, "com.example.bridge")
+        assertEquals(app, plan.steps[1].waitFor!!.expectedPackage)
+        plan.checkDeadline(301)
+        assertThrows(ToolFailure::class.java) { plan.checkDeadline(300) }
+        for ((denied, code) in listOf(
+            policy.copy(tools = setOf("phone_tap")) to "CAPABILITY_DENIED",
+            policy.copy(apps = mapOf(app to AppAccess(operate = true))) to "APP_DENIED",
+        )) {
+            val failure = assertThrows(ToolFailure::class.java) { plan.authorize(denied, "com.example.bridge") }
+            assertEquals(code, failure.code)
+            assertEquals(2, failure.step)
+        }
+        for (invalid in listOf(JSONObject(), "Ready", JSONObject.NULL, JSONObject().put("query", " "),
+            JSONObject().put("target", "x").put("query", "y"), JSONObject().put("waitMs", 150),
+            JSONObject().put("target", "Ready").put("waitMs", 5001), JSONObject().put("waitForStableMs", 0),
+            JSONObject().put("query", "x").put("unknown", 1))) {
+            val failure = assertThrows(ToolFailure::class.java) { ToolBatch.parse(sequence(point, guarded(invalid))) }
+            assertEquals(2, failure.step)
+            assertEquals("INVALID_ARGUMENT", failure.code)
+        }
+        val old = step("phone_tap", JSONObject().put("nodeId", "old"))
+        assertThrows(ToolFailure::class.java) { ToolBatch.parse(sequence(status().put("waitFor", guard), old)) }
+        assertThrows(ToolFailure::class.java) { ToolBatch.parse(sequence(old.put("waitFor", guard))) }
+        assertThrows(ToolFailure::class.java) { ToolBatch.parse(parallel(status().put("waitFor", guard))) }
+    }
+
+    @Test fun conditionsMatchOnlyTheExpectedAppAndEmptyImmediateChecksFail() = runBlocking {
+        fun condition(key: String) = ToolBatch.parse(sequence(status().put("waitFor",
+            JSONObject().put(key, "Ready")))).steps.single().waitFor!!
+        val label = JSONObject().put("packageName", app).put("enabled", true).put("text", "Ready")
+        val exact = condition("target")
+        val fuzzy = condition("query")
+        assertTrue(exact.matches(label))
+        assertFalse(exact.matches(JSONObject(label.toString()).put("text", "ready now")))
+        assertTrue(fuzzy.matches(JSONObject(label.toString()).put("text", "ready now")))
+        for (check in listOf(exact, fuzzy)) {
+            assertFalse(check.matches(JSONObject(label.toString()).put("password", true)))
+            assertFalse(check.matches(JSONObject(label.toString()).put("packageName", "com.example.other")))
+            val failure = runCatching { check.await({}) { JSONObject().put("nodes", JSONArray()) } }.exceptionOrNull()
+            assertEquals("UI_NOT_FOUND", (failure as ToolFailure).code)
+        }
+    }
+
     @Test fun sequenceStopsAtFirstFailureAndReportsConfirmedPrefix() = runBlocking {
         val plan = ToolBatch.parse(sequence(tap(), tap(), ui()))
         val calls = mutableListOf<Int>()

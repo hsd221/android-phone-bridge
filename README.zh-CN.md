@@ -252,7 +252,7 @@ flowchart LR
 | | `phone_unlock` | 独立授权且无参数（`{}`）唤醒并使用手机本地加密凭据解锁 |
 | **文件传输** | `phone_file_list` | 按 `side` 分页列出手机或 Bridge 共享目录的内容 |
 | | `phone_file_transfer` | 用 `direction`、`phonePath` 和 `bridgePath` 双向复制文件，保留同名文件 |
-| **批量编排** | `phone_batch` | 1–8 步顺序执行（首错停止，支持 `delayMs`）或并行只读；不含嵌套、文件工具与锁屏/解锁 |
+| **批量编排** | `phone_batch` | 1–8 步顺序执行（支持 `delayMs` 和步骤前置条件 `waitFor`，首错即停）或并行只读，不含嵌套、文件工具与锁屏/解锁 |
 
 - `phone_status`、`phone_apps`、`phone_notifications`、`phone_media` 和 `phone_ui` 的 **MCP 单次和批量调用默认精简**。需要完整字段时传 `{"compact":false}`。应用列表默认每页 50 项，使用 `nextOffset` 翻页。
 - **等待界面稳定**可用于 `phone_ui` 以及指定 `target` 的 `phone_tap` 和 `phone_input`。例如 `"waitMs": 3000, "waitForStableMs": 300` 表示最多等 3 秒，要求布局和状态连续稳定 300 毫秒。

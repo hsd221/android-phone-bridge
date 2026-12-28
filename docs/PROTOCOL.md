@@ -250,9 +250,23 @@ Authorization: Bearer <phone-token>
 
 上例通过一次 MCP 调用打开应用、填入文字、点击搜索并等待结果文字。已知唯一目标时可直接用 `target` 和 `waitMs`。目标不确定时先用 `phone_ui` 观察，拿到新的 `nodeId` 后再决定下一步。
 
+顺序步骤可在 `args` 外设置 `waitFor`。例如下面的步骤等到“编辑资料”出现且连续稳定 300 毫秒，才会点击“保存”。
+
+```json
+{
+  "tool": "phone_tap",
+  "waitFor": {"target": "编辑资料", "waitMs": 3000, "waitForStableMs": 300},
+  "args": {"packageName": "com.example.app", "target": "保存"}
+}
+```
+
+`waitFor` 在 `delayMs` 之后、步骤派发之前读屏，需要 `phone_ui` 和对应应用读取授权。检查步骤的 `packageName`，省略时使用批次包名，两者均无则检查当前前台应用。`target` 要求精确、唯一、已启用的可见标签或资源 ID，无需可点击。也可改用 `query` 匹配任意一个子串，或仅传 `waitForStableMs` 等待页面稳定。密码控件不参与匹配。默认只检查一次，传 `waitMs` 可限时轮询，指定稳定时间时沿用上文的时限规则。
+
+条件未满足时返回该步错误及已完成的结果，不执行该步和后续步骤。条件检查不额外占用步骤或返回节点，会使该步和后续步骤的旧 `nodeId` 失效。即使页面稳定，固定坐标也可能与预期控件不符，有明确目标时优先使用 `args.target`。
+
 - **预检与逐项核验**：Bridge 与手机在执行前校验全部参数；手机先检查整批工具与显式包名授权，每步执行时再次校验授权、暂停、连接与剩余期限。不支持嵌套调用，也不包含 `phone_lock` 与 `phone_unlock`。批内若已有读屏或操作步骤，后续步骤不能使用先前获取的 `nodeId`（请改用 `target`）。
 - **`sequence` 模式**：遇首个错误停止，不回滚已完成动作；各步可在 `args` 外指定 `delayMs`（0–5000），全批共用原请求截止时间。
-- **`parallel` 模式**：仅限互不重复的读工具，不含操作或 `delayMs`。通过预检后，单项读取失败仍会返回其余项结果。
+- **`parallel` 模式**：仅限互不重复的读工具，不含操作、`delayMs` 或 `waitFor`。通过预检后，单项读取失败仍会返回其余项结果。
 - **二进制与体积预算**：每批最多含一次二进制读取（`phone_screenshot` 或 `phone_media_read`），序列化结果累计上限 10 MiB（超限返回 `RESULT_TOO_LARGE`）。MCP 对二进制内容块单独输出一次，文本元数据中省略 Base64。
 - **返回结构**：全部成功时 `data.results` 按输入顺序返回各步 `{ok, data}`；运行时失败则顶层 `ok: false`（MCP 标记 `isError`），`error.step`（从 1 计数）与 `error.results` 保留已执行部分的结果，操作结果不明时附带 `outcomeUnknown: true`。
 

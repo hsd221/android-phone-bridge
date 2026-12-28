@@ -251,7 +251,7 @@ Exposes **23 MCP tools** covering device perception, UI interaction, file transf
 | | `phone_unlock` | Separately authorized zero-argument (`{}`) wake and unlock using credentials stored only on the phone |
 | **Files** | `phone_file_list` | Page through a shared folder on either `side` |
 | | `phone_file_transfer` | Copy in either direction with `direction`, `phonePath`, and `bridgePath`. Existing files are kept. |
-| **Batching** | `phone_batch` | 1–8 steps in `sequence` (stop-on-error, optional `delayMs`) or `parallel` reads. Excludes nesting, file tools, and lock/unlock |
+| **Batching** | `phone_batch` | 1–8 steps in `sequence` (optional `delayMs` and `waitFor`, stop on first failure) or `parallel` reads. Excludes nesting, file tools, and lock/unlock |
 
 - **Compact MCP results by default** for `phone_status`, `phone_apps`, `phone_notifications`, `phone_media`, and `phone_ui`, including batch steps. Pass `{"compact":false}` for full fields. Apps default to 50 per page. Use `nextOffset` to continue.
 - **Wait for the UI to settle** with `phone_ui` or a `target` in `phone_tap` and `phone_input`. For example, `"waitMs": 3000, "waitForStableMs": 300` allows up to 3 seconds for 300 ms of stable layout and state.

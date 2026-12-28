@@ -122,11 +122,19 @@ internal inline fun <T : Any> traverseUi(
 }
 
 /** 精确定位和模糊读屏共用遍历与授权检查。只在唯一、完整的精确匹配上执行动作。 */
-internal class UiQuery(val args: JSONObject, tool: String = "phone_ui") {
+internal class UiQuery(
+    val args: JSONObject,
+    tool: String = "phone_ui",
+    val expectedPackage: String? = args.opt("packageName") as? String,
+) {
     val target = args.opt("target") as? String
-    val expectedPackage = args.opt("packageName") as? String
+    private val condition = tool == "phone_batch"
     val compact = args.optBoolean("compact")
-    val maxNodes = if (target != null) 2 else args.optInt("maxNodes", 300)
+    val maxNodes = when {
+        target != null -> 2
+        condition && !args.has("waitForStableMs") -> 1
+        else -> args.optInt("maxNodes", 300)
+    }
     private val query = args.opt("query") as? String
     private val action = when {
         tool == "phone_input" -> "editable"
@@ -134,10 +142,11 @@ internal class UiQuery(val args: JSONObject, tool: String = "phone_ui") {
         else -> "clickable"
     }
 
-    fun matches(node: JSONObject, plainContainer: Boolean = false): Boolean {
+    fun matches(node: JSONObject, plainContainer: Boolean = false, rootPackage: String? = expectedPackage): Boolean {
+        if (condition && (node.optString("packageName") != rootPackage || node.optBoolean("password"))) return false
         if (target != null) {
-            return node.optString("packageName") == expectedPackage && node.optBoolean("enabled") &&
-                node.optBoolean(action) && !node.optBoolean("password") && labels.any { node.opt(it) == target }
+            return (condition || (node.optString("packageName") == expectedPackage && node.optBoolean(action))) &&
+                node.optBoolean("enabled") && !node.optBoolean("password") && labels.any { node.opt(it) == target }
         }
         if (args.optBoolean("actionableOnly") && (!node.optBoolean("enabled") || actions.none { node.optBoolean(it) })) return false
         if (plainContainer && args.optBoolean("collapseContainers") && node.optString("className") in layoutClasses &&
@@ -174,7 +183,7 @@ internal class UiQuery(val args: JSONObject, tool: String = "phone_ui") {
                 if (count > 1) throw ToolFailure("AMBIGUOUS_TARGET", text(R.string.err_target_ambiguous))
                 if (snapshot.optBoolean("truncated")) throw ToolFailure("UI_TRUNCATED", text(R.string.err_target_truncated))
             }
-            if (snapshot != null && stable == null && (count > 0 || (target == null && waitMs == 0L))) return snapshot
+            if (snapshot != null && stable == null && (count > 0 || (!condition && target == null && waitMs == 0L))) return snapshot
             val elapsed = (System.nanoTime() - start) / 1_000_000
             val remaining = waitMs - elapsed
             val settling = stable?.remaining(snapshot?.takeIf { count > 0 }, revision(), elapsed)
