@@ -4,6 +4,27 @@
 
 本文件记录 Android Phone Bridge 面向用户的主要版本变更。
 
+## [0.4.2-pre.1] - 2026-12-28
+
+### 新增
+- **仅启动时更新提醒、跳过版本与双语 Markdown 更新日志**：改为仅在应用启动时自动检查更新（取消切回前台时的重复检查，保留手动检查与下载）；新增本机生效的“此版本不再提醒”选项；弹窗与设置页改为按应用语言渲染对应 Markdown 发布说明（设置页默认预览 4 行，支持展开和收起），并随应用附带 CommonMark 许可文本。
+- **免责声明与高风险模式延迟确认**：首次启动或免责声明正文更新后显示免责声明，需等待 3 秒后才能点击“同意并继续”（设置页底部保留随时可查看入口）；切换到黑名单或 YOLO 模式时新增责任说明与 3 秒延迟确认（切回白名单仍立即生效）；更新与配对后通知提示会延后至免责声明确认后显示。
+- **界面稳定性等待与选择状态**：`phone_ui` 新增返回 `selected`、`checkable`、`checked` 与 `partiallyChecked`（Android 16 起支持部分勾选），并新增可选 `collapseContainers: true` 以省去无语义的常见布局容器且不占 `maxNodes` 名额；`phone_ui` 以及指定 `target` 的 `phone_tap` / `phone_input` 新增 `waitForStableMs`（1–4999 毫秒，须小于 `waitMs`）等待位置与状态连续稳定（超时未稳定返回 `UI_UNSTABLE`）。
+- **顺序批次条件等待（`waitFor`）**：`phone_batch` 顺序步骤支持在 `args` 外指定 `waitFor`，在 `delayMs` 之后、步骤派发前核验已授权界面条件；条件未满足时停止该步及后续步骤并返回已完成结果。
+- **可选可点击父级短按与瞬时截图重试**：指定 `target` 且 `durationMs` 小于 500 的 `phone_tap` 新增 `allowClickableParent: true`，在节点自身不可点击时向上查找同一应用和窗口内最近的可点击容器；`phone_screenshot` 新增 `retryOnUiChange: true`，在同一已授权窗口发生瞬时变化时丢弃首帧并在 600 毫秒后重试一次。
+
+### 调整与优化
+- **兼容性**：使用新增的界面等待、容器折叠、可点击父级短按、截图重试、`waitFor` 条件等待、选择状态或结构化无障碍原因需同时更新 Bridge 与手机端 APK；原有配置与配对数据可继续使用。
+
+### 修复
+- **区分无障碍未开启与已断开**：设置页与 `phone_status`（`compact: false`）分别报告系统开关、实际连接与 `accessibility.state`；服务解绑时终止在途调用；兼容调用方（MCP 默认启用，直连可传请求头 `X-Phone-Bridge-Error-Reason: 1`）在单次与批量 `ACCESSIBILITY_UNAVAILABLE` 错误中可获取 `error.reason`。
+- **缩短实时胶囊文案**：缩短打开应用与截图时的实时胶囊提示文字，通知详情中仍保留完整调用信息。
+- **Android 16 以下兼容性**：将无障碍三态勾选常量访问限制在 Android 16 及以上，避免低版本触发兼容性问题。
+- **拒绝超范围 JSON 数字**：在手机端转换有界参数前拒绝超范围 JSON 数字。
+
+### 文档
+- 优化双语 README 引导流程并补充免责声明章节、npm / `npx` 快速开始与徽章、75 题双基准对比图表、演示视频链接及 Awesome AI Agents 徽章；同步更新界面、实现、协议与工具提示文档。
+
 ## [0.4.1] - 2026-12-22
 
 ### 新增

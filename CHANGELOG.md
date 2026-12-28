@@ -4,6 +4,27 @@
 
 All notable user-facing changes to Android Phone Bridge are documented in this file.
 
+## [0.4.2-pre.1] - 2026-12-28
+
+### Added
+- **Startup-only update prompts, skip version, and bilingual Markdown release notes**: Check for updates once at app startup instead of repeating on resume (manual check and download remain available); add local **Skip this version** support; render matching Markdown release notes by app language in both the prompt and Settings (4-line preview with expand/collapse), bundling the CommonMark license notice.
+- **Disclaimer prompt & delayed confirmation for risky modes**: Show a disclaimer on first launch or when its text changes with a 3-second delay before **Agree and continue** (with a persistent entry at the bottom of **Settings**); add a responsibility notice and 3-second delay when switching to **Blocklist** or **YOLO** (switching back to **Allowlist** stays immediate); defer update and post-pairing notification prompts until the disclaimer is accepted.
+- **UI stability waits & selection states**: Expose `selected`, `checkable`, `checked`, and `partiallyChecked` (`partiallyChecked` on Android 16+) in `phone_ui`, and add optional `collapseContainers: true` to omit bare layout wrappers without counting them toward `maxNodes`; add `waitForStableMs` (1–4999 ms, strictly less than `waitMs`) to `phone_ui` and targeted `phone_tap` / `phone_input` to wait for stable bounds and state (returning `UI_UNSTABLE` if unmet on timeout).
+- **Guarded sequential batch steps (`waitFor`)**: Sequential `phone_batch` steps can declare `waitFor` outside `args` to verify authorized UI conditions after `delayMs` and before dispatch, stopping early with prior results if unmet.
+- **Opt-in clickable parent taps & transient screenshot retry**: Add `allowClickableParent: true` for exact short `phone_tap` calls (`durationMs` < 500) to tap the nearest enabled clickable parent within the same app and window; add `retryOnUiChange: true` on `phone_screenshot` to discard a transiently changed frame and recapture once after 600 ms within the same authorized windows.
+
+### Changed
+- **Compatibility**: Using the new UI wait, container collapse, clickable parent tap, screenshot retry, `waitFor` step guards, selection states, or structured accessibility reasons requires updating both Bridge and the Android app; existing configuration and pairing data remain compatible.
+
+### Fixed
+- **Disabled vs. disconnected accessibility services**: Report the system switch, live connection, and `accessibility.state` separately in Settings and `phone_status` (`compact: false`); stop in-flight calls on unbind; include optional `error.reason` in single and batch `ACCESSIBILITY_UNAVAILABLE` errors for compatible clients (enabled by default in MCP, or via `X-Phone-Bridge-Error-Reason: 1` for direct HTTP calls).
+- **Shortened Live Update chips**: Shorten app-launch and screenshot status chips while keeping full call details in the expanded notification.
+- **Pre-Android 16 compatibility**: Guard tri-state accessibility `checked` constants so only Android 16 and later access them.
+- **Oversized JSON number rejection**: Reject oversized JSON numbers before converting bounded tool arguments on Android.
+
+### Docs
+- Streamlined bilingual README onboarding and added disclaimer sections, npm / `npx` quick start and badge, 75-task paired benchmark charts, promo video links, and the Awesome AI Agents badge; updated UI, implementation, protocol, and tool-hint guides.
+
 ## [0.4.1] - 2026-12-22
 
 ### Added
