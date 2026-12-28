@@ -31,13 +31,19 @@ const androidString = (max: number) => z.string().max(max)
 const inputText = androidString(10000);
 const query = androidString(200).min(1).refine(value => /[^\s\u001c-\u001f]/.test(value), 'Provide nonblank text').optional();
 const waitMs = z.number().int().min(0).max(5000).optional();
+const waitForStableMs = z.number().int().min(1).max(4999).optional()
+  .describe('Require unchanged UI and bounds for this long. Must be below waitMs (default 5000 when set).');
+type UiTiming = { waitMs?: number | undefined; waitForStableMs?: number | undefined };
+const validTiming = (v: UiTiming) => v.waitForStableMs === undefined || v.waitForStableMs < (v.waitMs ?? 5000);
+const invalidTiming = 'waitForStableMs must be shorter than waitMs';
 const nodeTarget = {
   nodeId: androidString(100).min(1).optional().describe('Latest phone_ui only.'),
   target: query.describe('Unique exact text/description/viewId, case-sensitive.'),
   waitMs: waitMs.describe('Requires target. Fixed delay via phone_batch.'),
+  waitForStableMs,
 };
-function validTarget(v: { nodeId?: string | undefined; target?: string | undefined; waitMs?: number | undefined }) {
-  return v.target === undefined ? v.waitMs === undefined : v.nodeId === undefined;
+function validTarget(v: UiTiming & { nodeId?: string | undefined; target?: string | undefined }) {
+  return v.target === undefined ? v.waitMs === undefined && v.waitForStableMs === undefined : v.nodeId === undefined;
 }
 const mediaUriPattern = /^content:\/\/media\/external\/(images|video)\/media\/([1-9][0-9]{0,18})$/;
 const mediaUri = z.string().max(80).regex(mediaUriPattern).refine(value => {
@@ -68,10 +74,12 @@ const singleInputs = {
   phone_location: z.object({ timeoutMs: z.number().int().min(1000).max(20000).default(15000) }).strict(),
   phone_ui: z.object({ maxNodes: z.number().int().min(1).max(500).default(300), compact,
     query: query.describe('Case-insensitive substring of text, description or viewId.'),
-    waitMs: waitMs.describe('Requires query. Fixed delay via phone_batch.'),
+    waitMs: waitMs.describe('Timeout for query or waitForStableMs. Fixed delay via phone_batch.'),
+    waitForStableMs,
     collapseContainers: z.boolean().optional().describe('Skip plain layout wrappers, keeping their children and controls with state.'),
     actionableOnly: z.boolean().optional().describe('Enabled interactive nodes only. Works with textOnly.') }).strict()
-    .refine(v => v.waitMs === undefined || v.query !== undefined, 'waitMs requires query'),
+    .refine(v => v.waitMs === undefined || v.query !== undefined || v.waitForStableMs !== undefined, 'waitMs requires query or waitForStableMs')
+    .refine(validTiming, invalidTiming),
   phone_screenshot: z.object({ maxDimension: z.number().int().min(256).max(1440).default(1080),
     maxBytes: inlineBytes.optional(), ...imageOptions }).strict()
     .refine(validImageOptions, 'thumbnailMaxDimension requires onOversize=thumbnail'),
@@ -81,7 +89,8 @@ const singleInputs = {
     durationMs: z.number().int().min(50).max(2000).optional() }).strict()
     .refine(v => validTarget(v) && (v.nodeId !== undefined || v.target !== undefined
       ? v.x === undefined && v.y === undefined : v.x !== undefined && v.y !== undefined),
-    'Use one of nodeId, target or x+y. Only target supports waitMs'),
+    'Use one of nodeId, target or x+y. Only target supports waits')
+    .refine(validTiming, invalidTiming),
   phone_swipe: z.object({ packageName, fromX: point, fromY: point, toX: point, toY: point,
     durationMs: z.number().int().min(100).max(2000).default(400) }).strict(),
   phone_gesture: z.object({ packageName, path, secondPath: path.optional(),
@@ -90,7 +99,8 @@ const singleInputs = {
     .refine(v => !v.secondPath || v.path[0]?.[0] !== v.secondPath[0]?.[0] || v.path[0]?.[1] !== v.secondPath[0]?.[1],
       'Start fingers at distinct points'),
   phone_input: z.object({ packageName, text: inputText, ...nodeTarget }).strict()
-    .refine(validTarget, 'Use nodeId or target. Only target supports waitMs'),
+    .refine(validTarget, 'Use nodeId or target. Only target supports waits')
+    .refine(validTiming, invalidTiming),
   phone_back: z.object({ packageName }).strict(),
   phone_key: z.object({ key: z.enum(['HOME', 'BACK', 'ENTER', 'TAB']), packageName: packageName.optional() }).strict(),
 } as const;

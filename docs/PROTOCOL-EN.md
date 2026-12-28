@@ -227,6 +227,10 @@ For `phone_tap` and `phone_input`, a known `target` works without a prior UI rea
 
 `waitMs` (`0`–`5000`, default `0`) polls the active UI read-only until a `query` match or exact `target` appears (ordinary `query` returns an empty list on no match, whereas timed-out waits or missing `target` return `UI_NOT_FOUND`).
 
+Use `waitForStableMs` (1–4999) with `phone_ui` (with or without `query`) or a `target` in `phone_tap` and `phone_input` to require at least one match and a continuous stable interval. With this option, `waitMs` defaults to 5000 ms and must exceed `waitForStableMs`. It covers both finding and settling. For example, `{"query":"Save","waitMs":3000,"waitForStableMs":300}` waits up to 3 seconds for a match that is stable for 300 ms.
+
+The phone polls read-only, uses the last snapshot, and dispatches the action once. Window or accessibility content changes, missing matches, and changes to matched labels, bounds, or state restart the interval. Stability reflects accessibility events and visible matches. Images may still load or change. Include a label unique to the intended page to avoid accepting a static loading screen.
+
 ### 4. Batch Calls (`phone_batch`)
 
 `phone_batch` runs 1–8 steps in a single MCP call and WebSocket request. Each step takes `tool` and optional `args` (defaults to `{}`). Top-level `packageName` sets a default for steps that accept `packageName`, overridable per step. Reads supporting `compact` default to `compact: true` inside batches unless `compact: false` is passed explicitly.
@@ -364,6 +368,7 @@ Bridge sends explicit cancel frames on timeout or client abort:
 | `APP_CHANGED` | Expected foreground app changed at dispatch time. |
 | `RESULT_TOO_LARGE` | Batch serialized result exceeded 10 MiB budget. |
 | `UI_NOT_FOUND` | Exact `target` missing or `waitMs` timed out without a match. |
+| `UI_UNSTABLE` | A match was present at timeout but did not stay stable for the requested interval. |
 | `AMBIGUOUS_TARGET` | Multiple controls matched `target`; inspect `phone_ui` and use `nodeId`. |
 | `UI_TRUNCATED` | Incomplete traversal prevented uniqueness verification. Inspect `phone_ui` and use a fresh `nodeId`. |
 | `STALE_NODE` | `nodeId` is no longer valid because the UI snapshot changed. |

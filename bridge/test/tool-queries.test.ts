@@ -56,6 +56,25 @@ test('container filtering is opt-in for standalone and batched UI reads', () => 
   assert.deepEqual(toolInputs.phone_ui.parse({ compact: true }), { maxNodes: 300, compact: true });
 });
 
+test('stability waits require a usable timeout and fresh targets for actions', () => {
+  for (const name of ['phone_ui', 'phone_tap', 'phone_input'] as const) {
+    const base = name === 'phone_ui' ? {} : { ...app, target: 'Save', ...(name === 'phone_input' && { text: 'demo' }) };
+    for (const [timing, valid] of [
+      [{ waitForStableMs: 250 }, true], [{ waitForStableMs: 1, waitMs: 5000 }, true],
+      [{ waitForStableMs: 0 }, false], [{ waitForStableMs: -1 }, false], [{ waitForStableMs: 1.5 }, false],
+      [{ waitForStableMs: '1' }, false], [{ waitForStableMs: 5000 }, false], [{ waitForStableMs: 200, waitMs: 200 }, false],
+      [{ waitForStableMs: 200, waitMs: 199 }, false],
+    ] as const) {
+      const args = { ...base, ...timing };
+      assert.equal(toolInputs[name].safeParse(args).success, valid);
+      assert.equal(toolInputs.phone_batch.safeParse({ steps: [{ tool: name, args }] }).success, valid);
+    }
+  }
+  assert(toolInputs.phone_ui.safeParse({ query: 'Save', waitMs: 2000, waitForStableMs: 300 }).success);
+  assert(!toolInputs.phone_tap.safeParse({ ...app, x: 0, y: 1, waitForStableMs: 100 }).success);
+  assert(!toolInputs.phone_input.safeParse({ ...app, nodeId: 'old', text: '', waitForStableMs: 100 }).success);
+});
+
 test('unique targets cannot be combined with stale IDs, coordinates or unbounded waits', () => {
   for (const tool of ['phone_input', 'phone_tap'] as const) {
     const args = { ...app, ...(tool === 'phone_input' ? { text: 'demo' } : {}) };

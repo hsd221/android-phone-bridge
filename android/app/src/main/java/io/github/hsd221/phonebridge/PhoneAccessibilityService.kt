@@ -111,7 +111,7 @@ class PhoneAccessibilityService : AccessibilityService() {
     fun readUi(maxNodes: Int): JSONObject = readUi(UiQuery(JSONObject().put("maxNodes", maxNodes)))
 
     internal suspend fun queryUi(query: UiQuery, ensure: () -> Unit): JSONObject =
-        query.await(ensure) { readUi(query) }
+        query.await(ensure, { uiEpoch }) { readUi(query) }
 
     private fun readUi(query: UiQuery): JSONObject {
         val access = UiReadPolicy(prefs::policy)

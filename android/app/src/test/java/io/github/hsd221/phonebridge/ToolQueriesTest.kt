@@ -249,6 +249,75 @@ class ToolQueriesTest {
     private fun snapshot(size: Int, truncated: Boolean = false) = JSONObject().put("truncated", truncated)
         .put("nodes", JSONArray(List(size) { node() }))
 
+    @Test fun stableWaitsRejectBadBudgetsAndActionsWithoutTargets() {
+        for (tool in listOf("phone_ui", "phone_tap", "phone_input")) {
+            val args = JSONObject().put("waitForStableMs", 200)
+            if (tool != "phone_ui") args.put("target", "Continue").put("packageName", app)
+            if (tool == "phone_input") args.put("text", "")
+            validateToolArguments(tool, args)
+            validateToolArguments(tool, args.put("waitMs", 5000))
+            for (bad in listOf(0, -1, 0.1, 5000, "20", JSONObject.NULL)) {
+                assertEquals("INVALID_ARGUMENT", assertThrows(ToolFailure::class.java) {
+                    validateToolArguments(tool, args.put("waitForStableMs", bad))
+                }.code)
+            }
+            args.put("waitForStableMs", 200)
+            for (timeout in listOf(199, 200)) {
+                assertThrows(ToolFailure::class.java) { validateToolArguments(tool, args.put("waitMs", timeout)) }
+            }
+            if (tool != "phone_ui") {
+                args.remove("target")
+                args.remove("waitMs")
+                assertThrows(ToolFailure::class.java) { validateToolArguments(tool, args.put("nodeId", "old")) }
+            }
+        }
+    }
+
+    @Test fun stableWindowIgnoresSnapshotIdsButRestartsOnMovementStateOrMissingResults() {
+        val stable = UiStability(300L)
+        fun page(id: Int, top: Int = 2, selected: Boolean = false) = snapshot(1).put("snapshotId", "s$id")
+            .put("capturedAt", id).put("packageName", app).apply {
+                getJSONArray("nodes").getJSONObject(0).put("nodeId", "s$id:0")
+                    .put("bounds", JSONArray(listOf(1, top, 30, 40))).put("selected", selected)
+            }
+        assertEquals(300L, stable.remaining(page(1), 1, 0))
+        assertEquals(150L, stable.remaining(page(2), 1, 150))
+        assertEquals(300L, stable.remaining(page(3, 9), 1, 300))
+        assertEquals(300L, stable.remaining(page(4, 9, true), 1, 450))
+        assertEquals(300L, stable.remaining(page(5, 9, true), 2, 600))
+        stable.remaining(null, 2, 750)
+        assertEquals(300L, stable.remaining(page(6, 9, true), 2, 900))
+        assertEquals(0L, stable.remaining(page(7, 9, true), 2, 1200))
+        assertEquals(300L, stable.remaining(page(8, 9, true).put("packageName", "com.example.other"), 2, 1350))
+    }
+
+    @Test fun waitingReturnsOnlyFreshStableNodesAndStopsOnTimeoutOrDenial() = runBlocking {
+        val args = JSONObject().put("target", "Continue").put("packageName", app).put("waitForStableMs", 20)
+        var calls = 0
+        val result = UiQuery(args, "phone_tap").await({}) {
+            calls++
+            if (calls == 2) throw ToolFailure("UI_CHANGED", "changed")
+            snapshot(1).put("snapshotId", "s$calls")
+        }
+        assertTrue(calls >= 4)
+        assertEquals("s$calls", result.getString("snapshotId"))
+        for (expected in listOf("UI_UNSTABLE", "UI_NOT_FOUND", "CAPABILITY_DENIED")) {
+            calls = 0
+            val failure = runCatching {
+                UiQuery(args.put("waitMs", 100), "phone_tap").await({}) {
+                    calls++
+                    when (expected) {
+                        "UI_UNSTABLE" -> snapshot(1).put("packageName", "com.example.app$calls")
+                        "UI_NOT_FOUND" -> snapshot(0)
+                        else -> throw ToolFailure(expected, "denied")
+                    }
+                }
+            }.exceptionOrNull() as ToolFailure
+            assertEquals(expected, failure.code)
+            if (expected == "CAPABILITY_DENIED") assertEquals(1, calls)
+        }
+    }
+
     @Test fun exactTargetsFailClosedOnPartialMissingAndAmbiguousResults() {
         val tap = UiQuery(JSONObject().put("target", "Continue").put("packageName", app), "phone_tap")
         for ((page, expected) in listOf(snapshot(0) to "UI_NOT_FOUND", snapshot(2) to "AMBIGUOUS_TARGET",

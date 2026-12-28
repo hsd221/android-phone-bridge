@@ -417,7 +417,10 @@ class DesignImprovementsTest {
             assertFalse(nodes(initial).any { it.optString("text") == "Hidden virtual container" })
             val child = nodes(initial).first { it.optString("text") == "Visible virtual descendant" }
             assertTrue(child.getBoolean("longClickable"))
-            val filtered = nodes(ok("phone_ui", JSONObject().put("collapseContainers", true)))
+            val started = SystemClock.elapsedRealtime()
+            val filtered = nodes(ok("phone_ui", JSONObject().put("collapseContainers", true)
+                .put("waitForStableMs", 250).put("waitMs", 4000)))
+            assertTrue(SystemClock.elapsedRealtime() - started >= 250)
             assertTrue(filtered.size < nodes(initial).size)
             val option = filtered.single { it.optString("text") == "Visible virtual descendant" }
             assertTrue(option.getBoolean("selected") && option.getBoolean("checkable") && option.getBoolean("checked"))

@@ -53,6 +53,34 @@ private val actions = listOf("clickable", "longClickable", "editable", "scrollab
 private val defaultFalse = actions + listOf("focused", "password", "selected", "checkable", "checked", "partiallyChecked")
 private val layoutClasses = setOf("android.view.View", "android.view.ViewGroup", "android.widget.FrameLayout",
     "android.widget.LinearLayout", "android.widget.RelativeLayout")
+private val stableFields = labels + defaultFalse + listOf("packageName", "className", "enabled")
+
+/** 只保留上一帧。每次读取都会产生新的编号和时间戳，不能把它们当作界面变化。 */
+internal class UiStability(private val durationMs: Long) {
+    private var previous: JSONObject? = null
+    private var revision = 0L
+    private var since = 0L
+
+    fun remaining(snapshot: JSONObject?, epoch: Long, now: Long): Long {
+        val last = previous
+        if (last == null || snapshot == null || epoch != revision || !sameUi(last, snapshot)) since = now
+        previous = snapshot
+        revision = epoch
+        return (durationMs - (now - since)).coerceAtLeast(0L)
+    }
+
+    private fun sameUi(first: JSONObject, second: JSONObject): Boolean {
+        if (first.opt("packageName") != second.opt("packageName") || first.opt("truncated") != second.opt("truncated")) return false
+        val a = first.getJSONArray("nodes")
+        val b = second.getJSONArray("nodes")
+        if (a.length() != b.length()) return false
+        return (0 until a.length()).all { i ->
+            val left = a.getJSONObject(i)
+            val right = b.getJSONObject(i)
+            stableFields.all { left.opt(it) == right.opt(it) } && left.optString("bounds") == right.optString("bounds")
+        }
+    }
+}
 
 /** 一次遍历只解析一次授权表，提交快照前重新加载，任何授权变化都使本次读取作废。 */
 internal class UiReadPolicy(private val load: () -> AccessPolicy) {
@@ -130,8 +158,9 @@ internal class UiQuery(val args: JSONObject, tool: String = "phone_ui") {
         return node
     }
 
-    suspend fun await(ensure: () -> Unit, read: () -> JSONObject): JSONObject {
-        val waitMs = args.optLong("waitMs", 0)
+    suspend fun await(ensure: () -> Unit, revision: () -> Long = { 0L }, read: () -> JSONObject): JSONObject {
+        val stable = if (args.has("waitForStableMs")) UiStability(args.getLong("waitForStableMs")) else null
+        val waitMs = args.optLong("waitMs", if (stable == null) 0L else 5000L)
         val start = System.nanoTime()
         while (true) {
             ensure()
@@ -140,17 +169,21 @@ internal class UiQuery(val args: JSONObject, tool: String = "phone_ui") {
                 if (waitMs == 0L || failure.code !in setOf("APP_CHANGED", "UI_CHANGED", "UI_UNAVAILABLE")) throw failure
                 null
             }
-            if (snapshot != null) {
-                val count = snapshot.getJSONArray("nodes").length()
-                if (target != null) {
-                    if (count > 1) throw ToolFailure("AMBIGUOUS_TARGET", text(R.string.err_target_ambiguous))
-                    if (snapshot.optBoolean("truncated")) throw ToolFailure("UI_TRUNCATED", text(R.string.err_target_truncated))
-                }
-                if (count > 0 || (target == null && waitMs == 0L)) return snapshot
+            val count = snapshot?.getJSONArray("nodes")?.length() ?: 0
+            if (target != null && snapshot != null) {
+                if (count > 1) throw ToolFailure("AMBIGUOUS_TARGET", text(R.string.err_target_ambiguous))
+                if (snapshot.optBoolean("truncated")) throw ToolFailure("UI_TRUNCATED", text(R.string.err_target_truncated))
             }
-            val remaining = waitMs - (System.nanoTime() - start) / 1_000_000
-            if (remaining <= 0) throw ToolFailure("UI_NOT_FOUND", text(R.string.err_target_missing))
-            delay(minOf(150, remaining))
+            if (snapshot != null && stable == null && (count > 0 || (target == null && waitMs == 0L))) return snapshot
+            val elapsed = (System.nanoTime() - start) / 1_000_000
+            val remaining = waitMs - elapsed
+            val settling = stable?.remaining(snapshot?.takeIf { count > 0 }, revision(), elapsed)
+            if (snapshot != null && settling == 0L && remaining >= 0) return snapshot
+            if (remaining <= 0) {
+                if (count > 0) throw ToolFailure("UI_UNSTABLE", text(R.string.err_ui_unstable))
+                throw ToolFailure("UI_NOT_FOUND", text(R.string.err_target_missing))
+            }
+            delay(minOf(150L, remaining, settling?.takeIf { count > 0 } ?: 150L))
         }
     }
 }

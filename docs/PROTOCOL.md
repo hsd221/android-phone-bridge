@@ -226,6 +226,10 @@ Authorization: Bearer <phone-token>
 
 读屏带 `query`、点击或输入带 `target` 时可指定 `waitMs`（0–5000，默认 0）只读等待目标出现；普通 `query` 无命中返回空列表，等待超时或精确 `target` 缺失返回 `UI_NOT_FOUND`。
 
+在 `phone_ui`（可省略 `query`）或指定 `target` 的 `phone_tap`、`phone_input` 中，`waitForStableMs`（1–4999）要求至少一个匹配节点持续稳定。此时 `waitMs` 是包含等待目标出现和稳定时间的总时限，默认 5000 毫秒，必须大于 `waitForStableMs`。例如 `{"query":"保存","waitMs":3000,"waitForStableMs":300}` 等待按钮出现且连续稳定 300 毫秒。
+
+手机只重复读取，使用最后一次快照，动作只派发一次。前台窗口或无障碍内容变化、匹配节点消失、文字、位置或状态变化都会重新计时。判断依据是无障碍事件和匹配到的可见节点，不能保证图片已加载或画面像素不再变化。请搭配能标识目标页面的文字，避免把一直静止的加载页当成目标页。
+
 ### 4. 批量调用（`phone_batch`）
 
 `phone_batch` 在一次 MCP 调用和 WebSocket 请求中执行 1–8 步。每步包含 `tool` 与可选 `args`（默认 `{}`）；顶层 `packageName` 为接受包名的步骤提供默认值。支持精简的读工具在批内默认开启 `compact: true`，需要完整数据时可在该步显式传 `compact: false`。
@@ -363,6 +367,7 @@ Bridge 超时或调用方中断时会发送取消帧：
 | `APP_CHANGED` | 动作派发前预期前台应用发生切换。 |
 | `RESULT_TOO_LARGE` | 批量返回数据超过 10 MiB 上限。 |
 | `UI_NOT_FOUND` | 未找到精确目标，或 `waitMs` 等待超时。 |
+| `UI_UNSTABLE` | 等待超时时有匹配节点，但未能连续稳定指定时长。 |
 | `AMBIGUOUS_TARGET` | 命中多个控件，需读屏后改用 `nodeId`。 |
 | `UI_TRUNCATED` | 遍历不完整，无法验证唯一性。请读屏后选用当前 `nodeId`。 |
 | `STALE_NODE` | 界面变化导致 `nodeId` 失效。 |

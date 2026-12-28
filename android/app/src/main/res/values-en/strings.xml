@@ -495,6 +495,7 @@ Go back and reopen this page.</string>
     <string name="err_window_owner_unknown">Could not identify the owner of this window</string>
     <string name="err_control_owner_unknown">Could not identify the owner of this control</string>
     <string name="err_ui_changed">The screen changed while it was being read. Read it again.</string>
+    <string name="err_ui_unstable">The screen kept changing until the wait timed out. Read it again and check the target position.</string>
     <string name="err_controls_changed">The screen changed. Read the controls again.</string>
     <string name="err_target_ambiguous">Multiple controls matched. Read the screen and select one by ID.</string>
     <string name="err_target_truncated">The screen could not be fully checked. Read the screen and select a control by ID.</string>

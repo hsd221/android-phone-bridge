@@ -37,6 +37,20 @@ internal fun requirePackage(value: Any?) {
     }
 }
 
+internal fun validateSelector(args: JSONObject, key: String) {
+    if (!args.has(key)) return
+    val value = args.opt(key)
+    if (value !is String || value.length > 200 || value.all { it.isWhitespace() || it == '\uFEFF' }) invalidArgument(key)
+}
+
+internal fun validateUiTiming(args: JSONObject) {
+    val wait = boundedInt("waitMs", args.opt("waitMs") ?: 5000, 0..5000)
+    if (args.has("waitForStableMs")) {
+        val stable = boundedInt("waitForStableMs", args.opt("waitForStableMs"), 1..4999)
+        if (stable >= wait) invalidArgument("waitForStableMs")
+    }
+}
+
 /** 单次调用和批量预检共用同一套手机端校验，不能依赖 Bridge 已经检查过。 */
 internal fun validateToolArguments(tool: String, args: JSONObject) {
     fun range(key: String, min: Int, max: Int, required: Boolean = false) {
@@ -52,21 +66,11 @@ internal fun validateToolArguments(tool: String, args: JSONObject) {
         if (args.has("thumbnailMaxDimension") && mode != "thumbnail") invalidArgument("thumbnailMaxDimension")
         range("thumbnailMaxDimension", 1, 2048)
     }
-    fun filter(key: String) {
-        if (args.has(key)) {
-            val value = args.opt(key)
-            if (value !is String || value.length > 200 || value.all { it.isWhitespace() || it == '\uFEFF' }) invalidArgument(key)
-        }
-        if (args.has("waitMs")) {
-            if (!args.has(key)) invalidArgument("waitMs")
-            range("waitMs", 0, 5000)
-        }
-    }
     val keys = when (tool) {
         "phone_status" -> setOf("compact")
         "phone_device_info", "phone_clipboard", "phone_unlock", "phone_lock" -> emptySet()
         "phone_apps" -> setOf("includeSystem", "query", "compact", "limit", "offset").also {
-            filter("query"); range("limit", 1, 200); range("offset", 0, 100000)
+            validateSelector(args, "query"); range("limit", 1, 200); range("offset", 0, 100000)
         }
         "phone_notifications" -> setOf("maxItems", "compact").also { range("maxItems", 1, 100) }
         "phone_set_clipboard" -> setOf("text")
@@ -89,15 +93,16 @@ internal fun validateToolArguments(tool: String, args: JSONObject) {
             imageLimits(args.getString("direction") == "phone_to_bridge")
         }
         "phone_location" -> setOf("timeoutMs").also { range("timeoutMs", 1000, 20000) }
-        "phone_ui" -> setOf("maxNodes", "query", "compact", "actionableOnly", "collapseContainers", "waitMs").also {
-            filter("query"); range("maxNodes", 1, 500)
+        "phone_ui" -> setOf("maxNodes", "query", "compact", "actionableOnly", "collapseContainers", "waitMs", "waitForStableMs").also {
+            validateSelector(args, "query"); range("maxNodes", 1, 500)
+            if (args.has("waitMs") && !args.has("query") && !args.has("waitForStableMs")) invalidArgument("waitMs")
         }
         "phone_screenshot" -> (imageOptions + "maxDimension").also { range("maxDimension", 256, 1440); imageLimits(true) }
         "phone_open_app", "phone_back" -> setOf("packageName")
         "phone_key" -> setOf("key", "packageName").also {
             if (args.opt("key") !is String || args.getString("key") !in setOf("HOME", "BACK", "ENTER", "TAB")) invalidArgument("key")
         }
-        "phone_tap" -> setOf("packageName", "nodeId", "target", "waitMs", "x", "y", "durationMs").also {
+        "phone_tap" -> setOf("packageName", "nodeId", "target", "waitMs", "waitForStableMs", "x", "y", "durationMs").also {
             range("durationMs", 50, 2000)
             if (args.has("nodeId") || args.has("target")) {
                 if (args.has("x") || args.has("y")) throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_node_coordinate_conflict))
@@ -108,7 +113,7 @@ internal fun validateToolArguments(tool: String, args: JSONObject) {
             range("durationMs", 100, 2000)
         }
         "phone_gesture" -> setOf("packageName", "path", "secondPath", "holdMs", "durationMs").also { TouchGesture.parse(args) }
-        "phone_input" -> setOf("packageName", "text", "nodeId", "target", "waitMs")
+        "phone_input" -> setOf("packageName", "text", "nodeId", "target", "waitMs", "waitForStableMs")
         else -> throw ToolFailure("UNKNOWN_TOOL", text(R.string.err_unknown_tool))
     }
     args.requireOnly(keys)
@@ -119,8 +124,10 @@ internal fun validateToolArguments(tool: String, args: JSONObject) {
     if ("text" in keys && (args.opt("text") !is String || args.getString("text").length > 10000)) {
         throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_input_text_invalid))
     }
+    if ("waitMs" in keys) validateUiTiming(args)
     if ("target" in keys) {
-        filter("target")
+        validateSelector(args, "target")
+        if (!args.has("target") && (args.has("waitMs") || args.has("waitForStableMs"))) invalidArgument("target")
         if (args.has("target") && args.has("nodeId")) invalidArgument("target")
     }
     if (args.has("nodeId") && (args.opt("nodeId") !is String || args.getString("nodeId").length !in 1..100)) {
