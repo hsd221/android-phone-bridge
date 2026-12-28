@@ -84,6 +84,10 @@ test('stability waits require a usable timeout and fresh targets for actions', (
   assert(toolInputs.phone_ui.safeParse({ query: 'Save', waitMs: 2000, waitForStableMs: 300 }).success);
   assert(!toolInputs.phone_tap.safeParse({ ...app, x: 0, y: 1, waitForStableMs: 100 }).success);
   assert(!toolInputs.phone_input.safeParse({ ...app, nodeId: 'old', text: '', waitForStableMs: 100 }).success);
+  for (const waitMs of [1.8446744073709552e19, 1e301, -1.8446744073709552e19]) {
+    assert(!toolInputs.phone_ui.safeParse({ waitForStableMs: waitMs }).success);
+    assert(!toolInputs.phone_batch.safeParse({ steps: [{ tool: 'phone_status', waitFor: { query: 'Ready', waitMs } }] }).success);
+  }
 });
 
 test('unique targets cannot be combined with stale IDs, coordinates or unbounded waits', () => {

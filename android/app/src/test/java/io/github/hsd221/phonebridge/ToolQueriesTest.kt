@@ -307,6 +307,19 @@ class ToolQueriesTest {
         }
     }
 
+    @Test fun oversizedJsonNumbersCannotWrapIntoValidWaitDurations() {
+        for (literal in listOf("18446744073709552000", "1e301", "-18446744073709551616")) {
+            val single = JSONObject("""{"waitForStableMs":$literal}""")
+            val batch = JSONObject("""{"steps":[{"tool":"phone_status","waitFor":{"query":"Ready","waitMs":$literal}}]}""")
+            assertEquals("INVALID_ARGUMENT", assertThrows(ToolFailure::class.java) {
+                validateToolArguments("phone_ui", single)
+            }.code)
+            val failure = assertThrows(ToolFailure::class.java) { ToolBatch.parse(batch) }
+            assertEquals("INVALID_ARGUMENT", failure.code)
+            assertEquals(1, failure.step)
+        }
+    }
+
     @Test fun stableWindowIgnoresSnapshotIdsButRestartsOnMovementStateOrMissingResults() {
         val stable = UiStability(300L)
         fun page(id: Int, top: Int = 2, selected: Boolean = false) = snapshot(1).put("snapshotId", "s$id")

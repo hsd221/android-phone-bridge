@@ -5,9 +5,10 @@ import org.json.JSONObject
 internal fun invalidArgument(key: String): Nothing = throw ToolFailure("INVALID_ARGUMENT", text(R.string.err_argument_invalid, key))
 
 internal fun boundedInt(key: String, value: Any?, range: IntRange): Int {
-    if (value !is Number || value.toDouble() % 1.0 != 0.0 ||
-        value.toLong() !in range.first.toLong()..range.last.toLong()) invalidArgument(key)
-    return value.toInt()
+    // 先检查数值范围，避免超大的 JSON 数字转为 Long 时溢出后落入合法区间。
+    val number = (value as? Number)?.toDouble() ?: invalidArgument(key)
+    if (number < range.first || number > range.last || number % 1.0 != 0.0) invalidArgument(key)
+    return number.toInt()
 }
 
 internal fun JSONObject.requireOnly(keys: Set<String>) {
