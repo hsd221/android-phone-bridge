@@ -69,6 +69,7 @@ const singleInputs = {
   phone_ui: z.object({ maxNodes: z.number().int().min(1).max(500).default(300), compact,
     query: query.describe('Case-insensitive substring of text, description or viewId.'),
     waitMs: waitMs.describe('Requires query. Fixed delay via phone_batch.'),
+    collapseContainers: z.boolean().optional().describe('Skip plain layout wrappers, keeping their children and controls with state.'),
     actionableOnly: z.boolean().optional().describe('Enabled interactive nodes only. Works with textOnly.') }).strict()
     .refine(v => v.waitMs === undefined || v.query !== undefined, 'waitMs requires query'),
   phone_screenshot: z.object({ maxDimension: z.number().int().min(256).max(1440).default(1080),

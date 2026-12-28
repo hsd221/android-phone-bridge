@@ -46,6 +46,16 @@ test('focused reads keep ordinary requests compatible and validate paging, filte
   }
 });
 
+test('container filtering is opt-in for standalone and batched UI reads', () => {
+  for (const collapseContainers of [true, false, null, 1, 'true']) {
+    const args = { collapseContainers };
+    const valid = typeof collapseContainers === 'boolean';
+    assert.equal(toolInputs.phone_ui.safeParse(args).success, valid);
+    assert.equal(toolInputs.phone_batch.safeParse({ steps: [{ tool: 'phone_ui', args }] }).success, valid);
+  }
+  assert.deepEqual(toolInputs.phone_ui.parse({ compact: true }), { maxNodes: 300, compact: true });
+});
+
 test('unique targets cannot be combined with stale IDs, coordinates or unbounded waits', () => {
   for (const tool of ['phone_input', 'phone_tap'] as const) {
     const args = { ...app, ...(tool === 'phone_input' ? { text: 'demo' } : {}) };
@@ -91,6 +101,7 @@ test('MCP advertises focused reads and validates exclusive targets before callin
     assert.match(hint('phone_ui', 'waitMs'), /query/);
     assert.match(description('phone_ui'), /textOnly.*compact=false/);
     assert.match(hint('phone_ui', 'compact'), /nodeId.*bounds/);
+    assert.match(hint('phone_ui', 'collapseContainers'), /children/);
     assert.match(hint('phone_status', 'compact'), /false.*permission/i);
     assert.match(hint('phone_apps', 'compact'), /false.*version/i);
     assert.match(hint('phone_notifications', 'compact'), /false.*category/i);

@@ -116,23 +116,28 @@ public class DesignControlsFixture extends Activity {
                         info.addChild(HiddenParentView.this, 1);
                         return info;
                     }
-                    if (id != 1 && id != 2) return null;
+                    if (id < 1 || id > 3) return null;
                     int[] location = new int[2];
                     getLocationOnScreen(location);
                     AccessibilityNodeInfo info = AccessibilityNodeInfo.obtain();
                     info.setPackageName(getContext().getPackageName());
-                    info.setClassName(id == 1 ? "android.view.ViewGroup" : "android.widget.Button");
+                    info.setClassName(id == 1 ? "android.view.ViewGroup" : id == 2 ? "android.view.View" : "android.widget.Button");
                     info.setSource(HiddenParentView.this, id);
-                    info.setParent(HiddenParentView.this, id == 1 ? HOST_VIEW_ID : 1);
+                    info.setParent(HiddenParentView.this, id == 1 ? HOST_VIEW_ID : id - 1);
                     info.setBoundsInParent(new Rect(0, 0, getWidth(), getHeight()));
                     info.setBoundsInScreen(new Rect(location[0], location[1], location[0] + getWidth(), location[1] + getHeight()));
                     info.setEnabled(true);
-                    info.setVisibleToUser(id == 2);
-                    if (id == 1) {
-                        info.setText("Hidden virtual container");
-                        info.addChild(HiddenParentView.this, 2);
+                    info.setVisibleToUser(id != 1);
+                    if (id < 3) {
+                        if (id == 1) info.setText("Hidden virtual container");
+                        info.addChild(HiddenParentView.this, id + 1);
                     } else {
                         info.setText(label);
+                        info.setSelected(true);
+                        info.setCheckable(true);
+                        if (android.os.Build.VERSION.SDK_INT >= 36 && label.equals("Virtual descendant clicked")) {
+                            info.setChecked(AccessibilityNodeInfo.CHECKED_STATE_PARTIAL);
+                        } else info.setChecked(true);
                         info.setClickable(true);
                         info.setLongClickable(true);
                         info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLICK);
@@ -141,7 +146,7 @@ public class DesignControlsFixture extends Activity {
                     return info;
                 }
                 @Override public boolean performAction(int id, int action, Bundle arguments) {
-                    if (id != 2) return false;
+                    if (id != 3) return false;
                     if (action == AccessibilityNodeInfo.ACTION_CLICK) { changed("Virtual descendant clicked"); return true; }
                     if (action == AccessibilityNodeInfo.ACTION_LONG_CLICK) { changed("Virtual descendant long pressed"); return true; }
                     return false;

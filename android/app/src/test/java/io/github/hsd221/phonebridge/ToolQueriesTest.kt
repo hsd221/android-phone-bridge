@@ -119,6 +119,39 @@ class ToolQueriesTest {
         assertEquals(before, UiQuery(JSONObject()).project(original, app).toString())
     }
 
+    @Test fun stateSurvivesCompactProjectionAndOnlyPlainWrappersCanBeCollapsed() {
+        val args = JSONObject().put("collapseContainers", true).put("compact", true)
+        validateToolArguments("phone_ui", args)
+        val query = UiQuery(args)
+        fun wrapper() = JSONObject().put("className", "android.view.View").put("enabled", true)
+            .put("text", " ").put("selected", false).put("checkable", false).put("checked", false)
+            .put("partiallyChecked", false)
+        assertTrue(UiQuery(JSONObject()).matches(wrapper(), true))
+        assertTrue(query.matches(wrapper(), false))
+        assertFalse(query.matches(wrapper(), true))
+        assertTrue(query.matches(wrapper().put("className", "android.webkit.WebView"), true))
+        assertTrue(query.matches(wrapper().put("enabled", false), true))
+        for (label in listOf("viewId", "description", "text")) {
+            assertTrue(query.matches(wrapper().put(label, "important"), true))
+        }
+        for (flag in listOf("selected", "checkable", "checked", "partiallyChecked", "clickable", "longClickable",
+            "focused", "editable", "scrollable", "password")) {
+            val row = wrapper().put(flag, true)
+            assertTrue(flag, query.matches(row, true))
+            assertTrue(flag, query.project(row, app).getBoolean(flag))
+        }
+        val compact = query.project(wrapper(), app)
+        for (flag in listOf("selected", "checkable", "checked", "partiallyChecked")) {
+            assertFalse(compact.has(flag))
+            assertFalse(UiQuery(JSONObject()).project(wrapper(), app).getBoolean(flag))
+        }
+        for (invalid in listOf("yes", 1, JSONObject.NULL)) {
+            assertEquals("INVALID_ARGUMENT", assertThrows(ToolFailure::class.java) {
+                validateToolArguments("phone_ui", JSONObject().put("collapseContainers", invalid))
+            }.code)
+        }
+    }
+
     @Test fun mixedMediaKeepsTheNewestItemsAcrossBothCollections() {
         fun item(type: String, at: Long) = JSONObject().put("type", type).put("uri", "content://media/external/$type/media/$at")
             .put("relativePath", "Sample/").put("dateAdded", at)

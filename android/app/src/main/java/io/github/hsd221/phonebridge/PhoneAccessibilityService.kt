@@ -7,6 +7,7 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.view.Display
 import android.view.View
@@ -127,13 +128,19 @@ class PhoneAccessibilityService : AccessibilityService() {
             if (!node.isVisibleToUser) return@traverseUi false
             val owner = node.packageName?.toString() ?: throw ToolFailure("UI_UNAVAILABLE", text(R.string.err_control_owner_unknown))
             authorizePackage(owner, false, ownerContext, access.policy)
+            val checked = node.checkedState()
             val row = JSONObject().put("packageName", owner)
                 .put("className", node.className?.toString()).put("viewId", node.viewIdResourceName)
                 .put("text", if (node.isPassword) "[redacted]" else node.text?.take(2000)?.toString())
                 .put("description", if (node.isPassword) "[redacted]" else node.contentDescription?.take(2000)?.toString())
                 .put("password", node.isPassword).put("clickable", node.isClickable).put("longClickable", node.isLongClickable).put("editable", node.isEditable)
                 .put("enabled", node.isEnabled).put("focused", node.isFocused).put("scrollable", node.isScrollable)
-            if (!query.matches(row)) return@traverseUi false
+                .put("selected", node.isSelected).put("checkable", node.isCheckable)
+                .put("checked", checked == AccessibilityNodeInfo.CHECKED_STATE_TRUE)
+                .put("partiallyChecked", checked == AccessibilityNodeInfo.CHECKED_STATE_PARTIAL)
+            val plainContainer = node.childCount > 0 && !node.isFocusable && !node.isAccessibilityFocused &&
+                !node.isHeading && node.stateDescription.isNullOrBlank()
+            if (!query.matches(row, plainContainer)) return@traverseUi false
             val bounds = Rect().also(node::getBoundsInScreen)
             val id = "$snapshot:${nodes.length()}"
             paths[id] = path
@@ -148,6 +155,14 @@ class PhoneAccessibilityService : AccessibilityService() {
         return JSONObject().put("packageName", root.packageName).put("snapshotId", snapshot)
             .put("capturedAt", System.currentTimeMillis()).put("nodes", nodes).put("truncated", reasons.isNotEmpty())
             .apply { if (reasons.isNotEmpty()) put("truncationReasons", JSONArray(reasons)) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun AccessibilityNodeInfo.checkedState(): Int = when {
+        !isCheckable -> AccessibilityNodeInfo.CHECKED_STATE_FALSE
+        Build.VERSION.SDK_INT >= 36 -> getChecked()
+        isChecked -> AccessibilityNodeInfo.CHECKED_STATE_TRUE
+        else -> AccessibilityNodeInfo.CHECKED_STATE_FALSE
     }
 
     private suspend fun targetId(tool: String, args: JSONObject, ensure: () -> Unit): String? {

@@ -201,6 +201,10 @@ Authorization: Bearer <phone-token>
 
 `phone_ui` 的 `query` 按文本、描述或完整资源 ID 做不区分大小写的子串搜索。`actionableOnly: true` 仅保留已启用且可点击、长按、编辑或滚动的节点。每次读屏都会使旧 `nodeId` 失效。
 
+节点包含无障碍服务提供的 `selected`（已选中）、`checkable`（可勾选）、`checked`（已勾选）和 `partiallyChecked`（Android 16 起支持部分勾选）。精简模式省略值为 false 的标志。仅当 `checkable` 为 true 时才解读勾选状态。应用只用颜色或图片表示、未向无障碍服务提供的状态仍需看截图。
+
+可选的 `collapseContainers: true` 会省去没有标签、资源 ID、交互能力或状态的常见布局容器。它保留叶节点，继续检查子节点的授权，省去的容器不占 `maxNodes` 返回名额。默认保留所有匹配节点。
+
 只需要页面文字时，用 MCP 调用 `phone_ui` 并传入 `{"textOnly":true}`，也可用于批次中的读屏步骤。结果包含 `packageName`、`capturedAt`、`truncated`、可选的 `truncationReasons` 和字符串数组 `texts`。按节点遍历顺序依次保留非空文字和描述，同一节点的相同内容只列一次，不同节点的同名内容仍然保留。密码字段显示为 `[redacted]`。
 
 此选项在 MCP 层处理，手机仍按精简模式读取并先应用筛选、等待和 `maxNodes`。仅通过资源 ID 命中的无文字控件不会产生文字条目。需要 `nodeId`、坐标或控件状态时省略 `textOnly`。它不能与 `compact: false` 同时开启。直连 `/api/call` 不接受此选项。

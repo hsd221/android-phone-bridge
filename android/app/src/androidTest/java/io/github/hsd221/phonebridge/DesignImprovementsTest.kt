@@ -417,8 +417,15 @@ class DesignImprovementsTest {
             assertFalse(nodes(initial).any { it.optString("text") == "Hidden virtual container" })
             val child = nodes(initial).first { it.optString("text") == "Visible virtual descendant" }
             assertTrue(child.getBoolean("longClickable"))
+            val filtered = nodes(ok("phone_ui", JSONObject().put("collapseContainers", true)))
+            assertTrue(filtered.size < nodes(initial).size)
+            val option = filtered.single { it.optString("text") == "Visible virtual descendant" }
+            assertTrue(option.getBoolean("selected") && option.getBoolean("checkable") && option.getBoolean("checked"))
+            assertFalse(option.has("partiallyChecked"))
             tapNode("text", "Visible virtual descendant")
-            ui("Virtual descendant clicked")
+            val clicked = nodes(ui("Virtual descendant clicked")).single { it.optString("text") == "Virtual descendant clicked" }
+            assertEquals(Build.VERSION.SDK_INT >= 36, clicked.optBoolean("partiallyChecked"))
+            assertEquals(Build.VERSION.SDK_INT < 36, clicked.optBoolean("checked"))
             tapNode("text", "Virtual descendant clicked", 700)
             ui("Virtual descendant long pressed")
             note("PASS: visible descendants of an invisible parent support node click and long click.")

@@ -202,6 +202,10 @@ The five tools below default to `compact: true` on MCP (HTTP and stdio), both st
 
 `phone_ui` matches `query` against text, description, or full view ID (case-insensitive substring). `actionableOnly: true` selects enabled clickable, long-clickable, editable, or scrollable controls. Any new UI read invalidates prior `nodeId`s.
 
+Nodes include the accessibility flags `selected`, `checkable`, `checked`, and `partiallyChecked` (partial checks are available on Android 16+). Compact output omits false flags. Interpret the checked state only when `checkable` is true. Use a screenshot if the app indicates selection only through color or images and exposes no accessibility state.
+
+Optional `collapseContainers: true` omits common layout wrappers without labels, resource IDs, interaction, or state. Leaf nodes remain visible and all descendants still undergo access checks. Omitted wrappers do not count toward `maxNodes`. By default all matching nodes are kept.
+
 To read page text, pass `{"textOnly":true}` to `phone_ui` over MCP, including in a batch step. The result includes `packageName`, `capturedAt`, `truncated`, optional `truncationReasons` and a `texts` array of strings. Each node contributes its nonempty text and distinct description in traversal order. Identical labels on different nodes are preserved. Passwords appear as `[redacted]`.
 
 MCP extracts the labels after the phone applies filtering, waiting and `maxNodes` in compact mode. A node matched only by view ID can have no labels. Omit `textOnly` to get node IDs, coordinates and control state. `textOnly: true` conflicts with `compact: false`. Direct `/api/call` requests do not accept `textOnly`.

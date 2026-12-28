@@ -232,7 +232,7 @@ Exposes **23 MCP tools** covering device perception, UI interaction, file transf
 | **Status & Sensing** | `phone_status` | Connection state, pause flags, screen/unlock state, tool grants, and Bridge version (Bridge info works even offline) |
 | | `phone_device_info` | Model, Android version, security patch, battery, display dimensions/density, locale, and time zone |
 | | `phone_apps` | Search launchable apps by label or package substring with pagination and compact output |
-| | `phone_ui` | Read visible controls, filter with `query` or `actionableOnly`, wait with `waitMs`, or use `textOnly: true` to read labels without node metadata |
+| | `phone_ui` | Read controls and selection states, filter with `query` or `actionableOnly`, and wait with `waitMs`. Use `collapseContainers: true` to omit plain wrappers or `textOnly: true` for labels |
 | | `phone_screenshot` | Capture a PNG or optional JPEG thumbnail with `scaleX` / `scaleY` ratios for physical coordinate mapping |
 | | `phone_notifications` | Read active notification titles and snippets from authorized apps |
 | | `phone_clipboard` | Read clipboard text while unlocked (background reads supported via authorized non-root Shizuku) |

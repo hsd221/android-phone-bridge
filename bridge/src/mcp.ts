@@ -10,7 +10,7 @@ export type Caller = (tool: ToolName, args: unknown, signal?: AbortSignal) => Pr
 // 只在 MCP 入口改变单次读取的默认值。直连 API 沿用原协议，批内默认值由手机处理。
 const compact = z.boolean().default(true);
 const uiInput = toolInputs.phone_ui.safeExtend({
-  compact: compact.describe('Keep true for nodeId, bounds and state. Missing enabled=true, other flags=false.'),
+  compact: compact.describe('Keep true for nodeId, bounds, selected, checkable, checked and partiallyChecked. Missing enabled=true, other flags=false.'),
   textOnly: z.boolean().optional().describe('Labels only, no nodes. Never combine with compact=false.'),
 }).refine(args => !args.textOnly || args.compact, 'textOnly conflicts with compact=false');
 const mcpInputs = {

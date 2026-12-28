@@ -89,7 +89,7 @@ internal fun validateToolArguments(tool: String, args: JSONObject) {
             imageLimits(args.getString("direction") == "phone_to_bridge")
         }
         "phone_location" -> setOf("timeoutMs").also { range("timeoutMs", 1000, 20000) }
-        "phone_ui" -> setOf("maxNodes", "query", "compact", "actionableOnly", "waitMs").also {
+        "phone_ui" -> setOf("maxNodes", "query", "compact", "actionableOnly", "collapseContainers", "waitMs").also {
             filter("query"); range("maxNodes", 1, 500)
         }
         "phone_screenshot" -> (imageOptions + "maxDimension").also { range("maxDimension", 256, 1440); imageLimits(true) }
@@ -112,7 +112,7 @@ internal fun validateToolArguments(tool: String, args: JSONObject) {
         else -> throw ToolFailure("UNKNOWN_TOOL", text(R.string.err_unknown_tool))
     }
     args.requireOnly(keys)
-    for (key in listOf("compact", "includeSystem", "actionableOnly")) {
+    for (key in listOf("compact", "includeSystem", "actionableOnly", "collapseContainers")) {
         if (args.has(key) && args.opt(key) !is Boolean) invalidArgument(key)
     }
     if ("packageName" in keys && (tool != "phone_key" || args.has("packageName"))) requirePackage(args.opt("packageName"))

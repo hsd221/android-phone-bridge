@@ -50,7 +50,9 @@ internal fun recentMedia(items: List<JSONObject>, kind: String, limit: Int, comp
 
 private val labels = listOf("text", "description", "viewId")
 private val actions = listOf("clickable", "longClickable", "editable", "scrollable")
-private val defaultFalse = actions + listOf("focused", "password")
+private val defaultFalse = actions + listOf("focused", "password", "selected", "checkable", "checked", "partiallyChecked")
+private val layoutClasses = setOf("android.view.View", "android.view.ViewGroup", "android.widget.FrameLayout",
+    "android.widget.LinearLayout", "android.widget.RelativeLayout")
 
 /** 一次遍历只解析一次授权表，提交快照前重新加载，任何授权变化都使本次读取作废。 */
 internal class UiReadPolicy(private val load: () -> AccessPolicy) {
@@ -104,12 +106,15 @@ internal class UiQuery(val args: JSONObject, tool: String = "phone_ui") {
         else -> "clickable"
     }
 
-    fun matches(node: JSONObject): Boolean {
+    fun matches(node: JSONObject, plainContainer: Boolean = false): Boolean {
         if (target != null) {
             return node.optString("packageName") == expectedPackage && node.optBoolean("enabled") &&
                 node.optBoolean(action) && !node.optBoolean("password") && labels.any { node.opt(it) == target }
         }
         if (args.optBoolean("actionableOnly") && (!node.optBoolean("enabled") || actions.none { node.optBoolean(it) })) return false
+        if (plainContainer && args.optBoolean("collapseContainers") && node.optString("className") in layoutClasses &&
+            node.optBoolean("enabled") && labels.all { (node.opt(it) as? String).isNullOrBlank() } &&
+            defaultFalse.none { node.optBoolean(it) }) return false
         return query == null || (!node.optBoolean("password") && labels.any {
             (node.opt(it) as? String)?.contains(query, ignoreCase = true) == true
         })
