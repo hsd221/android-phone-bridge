@@ -24,8 +24,8 @@
 ## Demo
 
 <div align="center">
-  <img src="docs/assets/demo-workflow.gif" alt="AI Agent controlling an Android phone via MCP" width="780" />
-  <p><sub>▲ Live capture: AI Agent calls MCP tools over Streamable HTTP to open the demo app, read the UI tree, type text, tap confirm, scroll, and capture a screenshot</sub></p>
+  <img src="docs/assets/demo-workflow-en.gif" alt="Android Phone Bridge demo: 6-step sequential phone_batch, 3-way parallel cross-app read, and on-device allowlist and one-tap pause" width="780" />
+  <p><sub>▲ Real emulator captures: 6-step <code>phone_batch</code> (sequence), 3-way <code>phone_batch</code> (parallel reads across notifications, media &amp; UI), plus on-device allowlist blocking &amp; one-tap pause</sub></p>
   <p><a href="https://youtu.be/FHZXrN0F3z4"><b>▶ Watch the full promo video on YouTube</b></a></p>
 </div>
 

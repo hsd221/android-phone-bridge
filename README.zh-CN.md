@@ -25,8 +25,8 @@
 
 <div align="center">
   <!-- 若需替换为更高清的 MP4 视频，在 GitHub 网页编辑框直接拖入 .mp4 即可自动生成播放器 -->
-  <img src="docs/assets/demo-workflow.gif" alt="AI Agent 通过 MCP 操作 Android 手机演示" width="780" />
-  <p><sub>▲ 实机录屏：AI Agent 经 Streamable HTTP 调用 MCP 工具打开演示应用、读取控件、输入文字、点击确认、滑动并截屏</sub></p>
+  <img src="docs/assets/demo-workflow-zh.gif" alt="Android Phone Bridge 演示：6 步顺序 phone_batch、跨应用 3 路并行读取，以及手机端白名单拦截与一键急停" width="780" />
+  <p><sub>▲ 模拟器实录：单次 6 步 <code>phone_batch</code> 顺序操作、跨通知 / 媒体 / 控件树的 3 路并行读取，以及手机端白名单拦截与一键暂停全部</sub></p>
   <p><a href="https://www.bilibili.com/video/BV15AUSzNEFL/"><b>▶ 在 B 站观看完整宣传片</b></a></p>
 </div>
 
