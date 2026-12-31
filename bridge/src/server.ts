@@ -13,6 +13,24 @@ import type { Config } from './config.js';
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
 const callSchema = z.object({ tool: z.string(), args: z.unknown() }).strict();
 const bearer = (req: IncomingMessage) => req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : '';
+// trustTailnet: Tailscale assigns 100.64.0.0/10 (CGNAT) and
+// fd7a:115c:a1e0::/48 (ULA) addresses, and WireGuard authenticates the
+// sending node. With the option on, that membership replaces the harness
+// bearer token for tool calls only; see requireHarness below.
+const bareIp = (ip: string | undefined) => (ip ?? '').replace(/^::ffff:/, '');
+export const isTailnetIp = (ip: string | undefined) => {
+  const address = bareIp(ip);
+  const match = /^100\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(address);
+  return (match !== null && Number(match[1]) >= 64 && Number(match[1]) <= 127)
+    || address.toLowerCase().startsWith('fd7a:115c:a1e0:');
+};
+export const isLoopbackIp = (ip: string | undefined) => ['127.0.0.1', '::1'].includes(bareIp(ip));
+/** Tool endpoints may trust tailnet membership; admin endpoints never do. */
+export function harnessAuthorized(config: Pick<Config, 'harnessToken' | 'trustTailnet'>,
+  remoteAddress: string | undefined, token: string, allowTailnet: boolean) {
+  if (allowTailnet && config.trustTailnet && isTailnetIp(remoteAddress)) return true;
+  return secureEqual(token, config.harnessToken);
+}
 async function body(req: IncomingMessage): Promise<unknown> {
   if (!req.headers['content-type']?.startsWith('application/json')) throw new HttpError(415, 'JSON required');
   const chunks: Buffer[] = [];
@@ -43,10 +61,21 @@ export function createBridge(config: Config) {
     const hosts = new Set([new URL(config.publicUrl).host, `${config.host}:${port}`, `127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`]);
     return !!req.headers.host && hosts.has(req.headers.host) && (!req.headers.origin || allowedOrigins.has(req.headers.origin));
   };
-  const requireHarness = (req: IncomingMessage) => {
-    if (!secureEqual(bearer(req), config.harnessToken)) throw new HttpError(401, 'Harness authentication required');
+  const requireHarness = (req: IncomingMessage, allowTailnet = false) => {
+    if (!harnessAuthorized(config, req.socket.remoteAddress, bearer(req), allowTailnet)) {
+      throw new HttpError(401, 'Harness authentication required');
+    }
+  };
+  // With trustTailnet the bridge may bind a non-loopback address (for
+  // example 0.0.0.0 in Termux on the phone itself); refuse every source
+  // that is neither loopback nor on the tailnet, on HTTP and WebSocket.
+  const requireAllowedSource = (req: IncomingMessage) => {
+    if (config.trustTailnet && !isLoopbackIp(req.socket.remoteAddress) && !isTailnetIp(req.socket.remoteAddress)) {
+      throw new HttpError(403, 'Source address not allowed');
+    }
   };
   server.on('request', (req, res) => { void (async () => {
+    requireAllowedSource(req);
     if (!validRequestOrigin(req)) throw new HttpError(403, 'Host or Origin rejected');
     const path = new URL(req.url ?? '/', config.publicUrl).pathname;
     if (path === '/health' && req.method === 'GET') return json(res, 200, { ok: true, protocol: PROTOCOL_VERSION, version: BRIDGE_VERSION });
@@ -64,7 +93,10 @@ export function createBridge(config: Config) {
       broker.disconnect();
       return json(res, 200, { ok: true });
     }
-    if (path.startsWith('/admin/') || path === '/mcp' || path === '/api/call') requireHarness(req);
+    // Admin endpoints (pairing, revoke, status) always require the token,
+    // even from the tailnet; only tool calls may use trustTailnet.
+    if (path.startsWith('/admin/')) requireHarness(req);
+    if (path === '/mcp' || path === '/api/call') requireHarness(req, true);
     if (path === '/admin/pair' && req.method === 'POST') {
       if (identities.device) throw new HttpError(409, 'Phone already paired; revoke first');
       return json(res, 200, identities.createPairing());
@@ -100,7 +132,8 @@ export function createBridge(config: Config) {
     json(res, status, { error: status === 500 ? 'Internal bridge error' : error.message });
   }); });
   server.on('upgrade', (req, socket, head) => {
-    if (!validRequestOrigin(req) || req.url !== '/device' || !identities.authenticate(bearer(req))) {
+    if ((config.trustTailnet && !isLoopbackIp(req.socket.remoteAddress) && !isTailnetIp(req.socket.remoteAddress))
+      || !validRequestOrigin(req) || req.url !== '/device' || !identities.authenticate(bearer(req))) {
       socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); return;
     }
     const deviceId = identities.device!.deviceId;

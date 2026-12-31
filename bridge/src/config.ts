@@ -15,6 +15,7 @@ const configSchema = z.object({
   defaultImageBytes: inlineBytes.optional(),
   requestTimeoutMs: z.number().int().min(1000).max(60000).default(30000),
   allowInsecureLan: z.boolean().default(false),
+  trustTailnet: z.boolean().default(false),
   behindProxy: z.boolean().optional(),
   tls: z.object({ certFile: z.string(), keyFile: z.string() }).strict().optional(),
 }).strict();
@@ -31,6 +32,11 @@ function validateConfig(value: unknown): Config {
   }
   if (config.behindProxy && url.protocol !== 'https:') {
     throw new Error('behindProxy requires an HTTPS publicUrl');
+  }
+  if (config.trustTailnet && config.behindProxy) {
+    // Source addresses would be the proxy's, not the caller's, so tailnet
+    // membership could no longer authenticate the harness.
+    throw new Error('trustTailnet cannot be combined with behindProxy');
   }
   if (!config.tls && !loopback(config.host) && !config.allowInsecureLan && !config.behindProxy) {
     throw new Error('Bind plaintext to loopback behind a TLS proxy, configure tls, or explicitly set behindProxy');
@@ -64,9 +70,9 @@ export function localBaseUrl(config: Config): string {
   const host = config.host === '0.0.0.0' ? '127.0.0.1' : config.host === '::' ? '::1' : config.host;
   return `http://${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}:${config.port}`;
 }
-export function initConfig(path: string, options: Partial<Pick<Config, 'host' | 'port' | 'publicUrl' | 'behindProxy' | 'allowInsecureLan'>> = {}) {
+export function initConfig(path: string, options: Partial<Pick<Config, 'host' | 'port' | 'publicUrl' | 'behindProxy' | 'allowInsecureLan' | 'trustTailnet'>> = {}) {
   const config = validateConfig({ host: '127.0.0.1', port: 8787, publicUrl: 'http://127.0.0.1:8787',
     harnessToken: randomBytes(32).toString('base64url'), stateFile: 'bridge-state.json',
-    requestTimeoutMs: 30000, allowInsecureLan: false, ...options });
+    requestTimeoutMs: 30000, allowInsecureLan: false, trustTailnet: false, ...options });
   writeFileSync(path, JSON.stringify(config, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
 }

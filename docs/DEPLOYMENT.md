@@ -339,6 +339,45 @@ sudo systemctl enable --now phone-bridge
 
 ---
 
+## Tailscale 模式（`trustTailnet`）
+
+当 Bridge 与调用方（harness）只通过 [Tailscale](https://tailscale.com)
+组网相遇时——例如 Bridge 运行在手机本机的 Termux 中，或运行在一台仅加入
+tailnet 的主机上——调用方可能无法出示 `harnessToken`（部分凭据存储只向
+HTTPS 源释放密钥，而 Android 版 Tailscale 无法为手机的 MagicDNS 名称签发
+受公共信任的证书）。设置 `"trustTailnet": true` 后，经 WireGuard 认证的
+tailnet 成员身份可替代 Bearer 令牌，**但仅限工具调用**
+（`/api/call` 与 `/mcp`）：
+
+1. 在 `bridge.config.json` 中将 `host` 设为 `0.0.0.0`、`publicUrl` 设为
+   Bridge 的 tailnet 地址（如 `http://100.x.y.z:8787`），并设置
+   `"allowInsecureLan": true` 与 `"trustTailnet": true`（或在 `init`
+   时传入 `--trust-tailnet`）。配对前在手机端开启**“允许本地 HTTP 连接”**。
+2. 用 Tailscale ACL 限制该端口，仅允许调用方节点访问，例如只放行调用方
+   节点到 Bridge 节点的 `tcp:8787`。**这一步不可省略**：启用
+   `trustTailnet` 后，任何能到达该端口的 tailnet 设备都能在手机端
+   应用/工具授权范围内调用工具。注意子网路由器——经其 SNAT 转发的流量
+   会以路由器的 tailnet 地址到达。
+3. 手机端按应用/按工具授权与暂停控制仍是第二层防线，不受此选项影响。
+
+仍然生效的边界：
+
+- 来源既非回环、也非 tailnet（`100.64.0.0/10`、
+  `fd7a:115c:a1e0::/48`）的请求在 HTTP 与 WebSocket 上均被拒绝（`403`），
+  因此绑定 `0.0.0.0` 不会把 Bridge 暴露给 Wi-Fi 局域网。
+- 回环调用方不获得信任：本机进程仍需令牌。
+- `/admin/*`（配对、撤销、状态）始终要求 `harnessToken`，即使来自
+  tailnet。
+- 手机配对与设备 WebSocket 仍分别要求配对码与设备令牌。
+- `trustTailnet` 不能与 `behindProxy` 同时使用：代理之后看到的源地址
+  是代理的，而不是调用方的。
+
+tailnet 链路的传输加密由 WireGuard 提供；Bridge 在手机本机时，
+手机↔Bridge 为回环链路，Bridge 在其他 tailnet 主机时则同样走 WireGuard。
+在共享 tailnet 上启用此模式前，务必先完成第 2 步的 ACL 限制。
+
+---
+
 ## 运维与凭证撤销
 
 - **文件权限**：`bridge.config.json` 含 `harnessToken`，`bridge-state.json` 含设备散列凭据，建议维持 `0600` 权限，不要外泄或提交到仓库。

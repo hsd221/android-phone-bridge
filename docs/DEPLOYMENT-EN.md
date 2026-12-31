@@ -358,6 +358,53 @@ For trusted home/lab LAN testing without TLS:
 
 ---
 
+## Tailscale Mode (`trustTailnet`)
+
+For deployments where the Bridge and the harness only ever meet on a
+[Tailscale](https://tailscale.com) tailnet — for example the Bridge
+running in Termux on the phone itself, or on a tailnet-only host — the
+harness may be unable to present the `harnessToken` (some credential
+stores only release secrets to HTTPS origins, and Android Tailscale
+cannot serve a publicly trusted certificate for the phone's MagicDNS
+name). Setting `"trustTailnet": true` lets WireGuard-authenticated
+tailnet membership replace the bearer token **for tool calls only**
+(`/api/call` and `/mcp`):
+
+1. Set `host` to `0.0.0.0`, `publicUrl` to the Bridge's tailnet address
+   (e.g., `http://100.x.y.z:8787`), `"allowInsecureLan": true`, and
+   `"trustTailnet": true` in `bridge.config.json` (or pass
+   `--trust-tailnet` to `init`). Turn on **Allow local HTTP connection**
+   on the phone before pairing.
+2. Restrict the port with a Tailscale ACL so only the harness node can
+   reach it, e.g. allow `tcp:8787` from the harness node to the Bridge
+   node and nothing else. **This step is not optional**: with
+   `trustTailnet`, any tailnet device that can reach the port can call
+   tools within the phone's app/tool grants. Mind subnet routers — traffic
+   SNATed through one arrives with the router's tailnet address.
+3. Keep the phone's per-app/per-tool grants and pause controls as the
+   second layer; they are unchanged by this option.
+
+Boundaries that stay in force:
+
+- Requests from sources that are neither loopback nor tailnet
+  (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) are refused with `403` on
+  HTTP and WebSocket, so binding `0.0.0.0` does not expose the Bridge
+  to the Wi-Fi LAN.
+- Loopback callers get no trust: local processes still need the token.
+- `/admin/*` (pairing, revoke, status) always requires the
+  `harnessToken`, even from the tailnet.
+- Phone pairing and the device WebSocket still require the pairing code
+  and device token respectively.
+- `trustTailnet` cannot be combined with `behindProxy`: behind a proxy
+  the source address would be the proxy's, not the caller's.
+
+Transport encryption on the tailnet leg is WireGuard; the phone↔Bridge
+leg is loopback when the Bridge runs on the phone, or WireGuard when it
+runs on another tailnet host. Do not enable this mode on a shared
+tailnet without the ACL in step 2.
+
+---
+
 ## Operations & Credential Revocation
 
 - **Protect credential files**: `bridge.config.json` contains `harnessToken` and `bridge-state.json` stores the hashed device identity; keep strict file permissions (`0600`).

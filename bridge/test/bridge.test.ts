@@ -21,7 +21,7 @@ async function fixture(timeout = 1000, files?: { maxFileBytes?: number }, defaul
   const config: Config = { host: '127.0.0.1', port: 0, publicUrl: 'http://127.0.0.1:8787',
     ...(files && { transferDir, ...files }),
     ...(defaultImageBytes !== undefined && { defaultImageBytes }),
-    harnessToken: 'harness-test-identity-at-least-32-chars', stateFile: join(dir, 'state.json'), requestTimeoutMs: timeout, allowInsecureLan: false };
+    harnessToken: 'harness-test-identity-at-least-32-chars', stateFile: join(dir, 'state.json'), requestTimeoutMs: timeout, allowInsecureLan: false, trustTailnet: false };
   const bridge = createBridge(config);
   const address = await bridge.listen();
   assert(address && typeof address !== 'string');
