@@ -8,27 +8,24 @@ import { PhoneBroker } from './broker.js';
 import { IdentityStore, secureEqual } from './identity.js';
 import { createMcpServer } from './mcp.js';
 import { bridgeInfo, failure, isTool, PROTOCOL_VERSION, BRIDGE_VERSION, WS_PAYLOAD_BYTES } from './protocol.js';
-import type { Config } from './config.js';
+import { isLoopbackIp, isTailnetIp, isTrustedTailnetPeer, type Config } from './config.js';
+
+export { isLoopbackIp, isTailnetIp, isTrustedTailnetPeer } from './config.js';
 
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
 const callSchema = z.object({ tool: z.string(), args: z.unknown() }).strict();
 const bearer = (req: IncomingMessage) => req.headers.authorization?.startsWith('Bearer ') ? req.headers.authorization.slice(7) : '';
-// trustTailnet: Tailscale assigns 100.64.0.0/10 (CGNAT) and
-// fd7a:115c:a1e0::/48 (ULA) addresses, and WireGuard authenticates the
-// sending node. With the option on, that membership replaces the harness
-// bearer token for tool calls only; see requireHarness below.
-const bareIp = (ip: string | undefined) => (ip ?? '').replace(/^::ffff:/, '');
-export const isTailnetIp = (ip: string | undefined) => {
-  const address = bareIp(ip);
-  const match = /^100\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(address);
-  return (match !== null && Number(match[1]) >= 64 && Number(match[1]) <= 127)
-    || address.toLowerCase().startsWith('fd7a:115c:a1e0:');
-};
-export const isLoopbackIp = (ip: string | undefined) => ['127.0.0.1', '::1'].includes(bareIp(ip));
-/** Tool endpoints may trust tailnet membership; admin endpoints never do. */
-export function harnessAuthorized(config: Pick<Config, 'harnessToken' | 'trustTailnet'>,
-  remoteAddress: string | undefined, token: string, allowTailnet: boolean) {
-  if (allowTailnet && config.trustTailnet && isTailnetIp(remoteAddress)) return true;
+// trustTailnet: an explicit peer-IP allowlist (trustTailnetPeers) replaces
+// the harness bearer token for tool calls only. Range membership is not
+// trusted: 100.64.0.0/10 overlaps carrier CGNAT/other VPNs, and a local app
+// dialing this host's own tailnet address via `lo` would present a tailnet
+// source no ACL ever sees, so own addresses are always excluded.
+// See isTrustedTailnetPeer in config.ts and requireHarness below.
+/** Tool endpoints may trust an allowlisted peer; admin endpoints never do. */
+export function harnessAuthorized(config: Pick<Config, 'harnessToken' | 'trustTailnet' | 'trustTailnetPeers'>,
+  remoteAddress: string | undefined, token: string, allowTailnet: boolean,
+  own?: Set<string>) {
+  if (allowTailnet && isTrustedTailnetPeer(config, remoteAddress, own)) return true;
   return secureEqual(token, config.harnessToken);
 }
 async function body(req: IncomingMessage): Promise<unknown> {
@@ -68,11 +65,14 @@ export function createBridge(config: Config) {
   };
   // With trustTailnet the bridge may bind a non-loopback address (for
   // example 0.0.0.0 in Termux on the phone itself); refuse every source
-  // that is neither loopback nor on the tailnet, on HTTP and WebSocket.
+  // that is neither loopback nor in the tailnet range, on HTTP and
+  // WebSocket. This gate only keeps the LAN out: authentication for tool
+  // calls is the peer allowlist above, admin/device auth is unchanged,
+  // and a self-address source still needs the token.
+  const sourceAllowed = (req: IncomingMessage) => !config.trustTailnet
+    || isLoopbackIp(req.socket.remoteAddress) || isTailnetIp(req.socket.remoteAddress);
   const requireAllowedSource = (req: IncomingMessage) => {
-    if (config.trustTailnet && !isLoopbackIp(req.socket.remoteAddress) && !isTailnetIp(req.socket.remoteAddress)) {
-      throw new HttpError(403, 'Source address not allowed');
-    }
+    if (!sourceAllowed(req)) throw new HttpError(403, 'Source address not allowed');
   };
   server.on('request', (req, res) => { void (async () => {
     requireAllowedSource(req);
@@ -132,8 +132,12 @@ export function createBridge(config: Config) {
     json(res, status, { error: status === 500 ? 'Internal bridge error' : error.message });
   }); });
   server.on('upgrade', (req, socket, head) => {
-    if ((config.trustTailnet && !isLoopbackIp(req.socket.remoteAddress) && !isTailnetIp(req.socket.remoteAddress))
-      || !validRequestOrigin(req) || req.url !== '/device' || !identities.authenticate(bearer(req))) {
+    // Disallowed source/origin/path is 403 (as documented); only a device
+    // credential failure is 401.
+    if (!sourceAllowed(req) || !validRequestOrigin(req) || req.url !== '/device') {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return;
+    }
+    if (!identities.authenticate(bearer(req))) {
       socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); return;
     }
     const deviceId = identities.device!.deviceId;

@@ -345,19 +345,26 @@ sudo systemctl enable --now phone-bridge
 组网相遇时——例如 Bridge 运行在手机本机的 Termux 中，或运行在一台仅加入
 tailnet 的主机上——调用方可能无法出示 `harnessToken`（部分凭据存储只向
 HTTPS 源释放密钥，而 Android 版 Tailscale 无法为手机的 MagicDNS 名称签发
-受公共信任的证书）。设置 `"trustTailnet": true` 后，经 WireGuard 认证的
-tailnet 成员身份可替代 Bearer 令牌，**但仅限工具调用**
-（`/api/call` 与 `/mcp`）：
+受公共信任的证书）。设置 `"trustTailnet": true` 并配置显式对端白名单后，
+白名单内经 WireGuard 认证的对端可替代 Bearer 令牌，**但仅限工具调用**
+（`/api/call` 与 `/mcp`）。信任边界是白名单本身，而非 tailnet 网段成员
+身份：`100.64.0.0/10` 同时覆盖运营商 CGNAT 与其他 VPN；本机应用拨打
+Bridge 主机自身的 tailnet 地址时会经回环路由、源地址即该地址，ACL 根本
+看不到这类流量——因此 Bridge 自身地址永远被排除，即使被写入白名单。
 
 1. 在 `bridge.config.json` 中将 `host` 设为 `0.0.0.0`、`publicUrl` 设为
    Bridge 的 tailnet 地址（如 `http://100.x.y.z:8787`），并设置
-   `"allowInsecureLan": true` 与 `"trustTailnet": true`（或在 `init`
-   时传入 `--trust-tailnet`）。配对前在手机端开启**“允许本地 HTTP 连接”**。
+   `"allowInsecureLan": true`、`"trustTailnet": true` 与
+   `"trustTailnetPeers": ["100.a.b.c"]`（调用方节点的确切 tailnet 地址）
+   ——或在 `init` 时传入 `--allow-insecure-lan --trust-tailnet
+   --trust-tailnet-peer 100.a.b.c`（对端参数可重复；`http://100.x.y.z:8787`
+   的 publicUrl 同样需要 `--allow-insecure-lan`）。启用 `trustTailnet`
+   而白名单为空是配置错误。配对前在手机端开启**“允许本地 HTTP 连接”**。
 2. 用 Tailscale ACL 限制该端口，仅允许调用方节点访问，例如只放行调用方
-   节点到 Bridge 节点的 `tcp:8787`。**这一步不可省略**：启用
-   `trustTailnet` 后，任何能到达该端口的 tailnet 设备都能在手机端
-   应用/工具授权范围内调用工具。注意子网路由器——经其 SNAT 转发的流量
-   会以路由器的 tailnet 地址到达。
+   节点到 Bridge 节点的 `tcp:8787`。这是纵深防御：白名单已决定谁能调用
+   工具，但 ACL 还能阻止其他 tailnet 设备触及配对/管理/健康端点。注意
+   子网路由器——经其 SNAT 转发的流量会以路由器的 tailnet 地址到达，
+   只有确需信任其后全部设备时才把路由器加入白名单。
 3. 手机端按应用/按工具授权与暂停控制仍是第二层防线，不受此选项影响。
 
 仍然生效的边界：
@@ -365,7 +372,9 @@ tailnet 成员身份可替代 Bearer 令牌，**但仅限工具调用**
 - 来源既非回环、也非 tailnet（`100.64.0.0/10`、
   `fd7a:115c:a1e0::/48`）的请求在 HTTP 与 WebSocket 上均被拒绝（`403`），
   因此绑定 `0.0.0.0` 不会把 Bridge 暴露给 Wi-Fi 局域网。
-- 回环调用方不获得信任：本机进程仍需令牌。
+- 回环与自身地址调用方不获得信任：本机进程仍需令牌，即使主机自身
+  tailnet 地址在白名单中。
+- 不在白名单内的 tailnet 网段来源同样不获得信任，调用工具仍需令牌。
 - `/admin/*`（配对、撤销、状态）始终要求 `harnessToken`，即使来自
   tailnet。
 - 手机配对与设备 WebSocket 仍分别要求配对码与设备令牌。
@@ -374,7 +383,9 @@ tailnet 成员身份可替代 Bearer 令牌，**但仅限工具调用**
 
 tailnet 链路的传输加密由 WireGuard 提供；Bridge 在手机本机时，
 手机↔Bridge 为回环链路，Bridge 在其他 tailnet 主机时则同样走 WireGuard。
-在共享 tailnet 上启用此模式前，务必先完成第 2 步的 ACL 限制。
+在共享 tailnet 上启用此模式前，务必先完成第 2 步的 ACL 限制，并将白名单
+限定为确切的调用方节点——每个白名单对端都能在手机端应用/工具授权范围内
+调用工具。
 
 ---
 
