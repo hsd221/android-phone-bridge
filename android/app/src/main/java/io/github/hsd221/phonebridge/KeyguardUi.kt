@@ -9,6 +9,34 @@ import android.view.Display
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 
+/**
+ * Credential control IDs per OEM profile. AOSP IDs come first; ColorOS
+ * (Oplus) password bouncer IDs were verified on a realme P1 5G,
+ * Android 16/ColorOS. PIN and pattern stay AOSP-only until a ColorOS
+ * device provides evidence for those surfaces.
+ */
+internal object KeyguardIds {
+    fun entryIds(kind: UnlockKind): List<String> = when (kind) {
+        UnlockKind.PIN -> listOf("pinEntry")
+        // ColorOS reuses pwd_input_layout for both the wrapper layout and
+        // the password EditText inside it; entry selection below prefers
+        // the password node so the duplicate ID stays unambiguous.
+        UnlockKind.PASSWORD -> listOf("passwordEntry", "pwd_input_layout")
+        UnlockKind.PATTERN -> listOf("lockPatternView")
+    }
+
+    fun containerIds(kind: UnlockKind): List<String> = when (kind) {
+        UnlockKind.PIN -> listOf("keyguard_pin_view")
+        UnlockKind.PASSWORD -> listOf("keyguard_password_view", "oplusos_kgd_security_password_view")
+        UnlockKind.PATTERN -> listOf("keyguard_pattern_view")
+    }
+
+    // Presence markers only: entry IDs plus the ColorOS password container,
+    // whose entry ID is duplicated on a wrapper and so is not unique alone.
+    val bouncerIds: List<String> =
+        UnlockKind.entries.flatMap { entryIds(it) } + "oplusos_kgd_security_password_view"
+}
+
 /** The same trust, overlap and empty-entry checks protect both local input transports. */
 internal class KeyguardUi(private val context: Context) {
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
@@ -19,7 +47,7 @@ internal class KeyguardUi(private val context: Context) {
         val owner = root.packageName?.toString() ?: return@any false
         if (owner !in keyguardPackages) return@any false
         // 只看控件标识和可见性。即使控件被禁用或遮挡，也不能视作键盘不存在。
-        listOf("pinEntry", "passwordEntry", "lockPatternView").any { id ->
+        KeyguardIds.bouncerIds.any { id ->
             root.findAccessibilityNodeInfosByViewId("$owner:id/$id").any { it.isVisibleToUser }
         }
     }
@@ -65,11 +93,21 @@ internal class KeyguardUi(private val context: Context) {
             it.packageName?.toString() == owner && it.isVisibleToUser && it.isEnabled
         }
     }
-    fun entry(root: AccessibilityNodeInfo, kind: UnlockKind) = node(root, when (kind) {
-        UnlockKind.PIN -> "pinEntry"
-        UnlockKind.PASSWORD -> "passwordEntry"
-        UnlockKind.PATTERN -> "lockPatternView"
-    })
+    fun entry(root: AccessibilityNodeInfo, kind: UnlockKind): AccessibilityNodeInfo? {
+        val owner = root.packageName?.toString() ?: return null
+        val candidates = KeyguardIds.entryIds(kind).flatMap { id ->
+            root.findAccessibilityNodeInfosByViewId("$owner:id/$id")
+                .filter { it.packageName?.toString() == owner && it.isVisibleToUser && it.isEnabled }
+        }
+        // ColorOS duplicates the entry ID on a non-password wrapper layout;
+        // the actual credential field is the password node. Ambiguity among
+        // password nodes still fails closed via singleOrNull. A field that
+        // is not password-protected is returned as-is so preflight can
+        // refuse it explicitly instead of treating it as absent.
+        val pool = if (kind == UnlockKind.PATTERN) candidates
+            else candidates.filter { it.isPassword }.ifEmpty { candidates }
+        return pool.singleOrNull()
+    }
 
     fun pinEmptyControls(root: AccessibilityNodeInfo): List<PinEmptyControl> {
         val owner = root.packageName?.toString() ?: return emptyList()
@@ -81,12 +119,9 @@ internal class KeyguardUi(private val context: Context) {
     }
 
     fun preflight(root: AccessibilityNodeInfo, kind: UnlockKind, pinDigits: Set<Char> = ('0'..'9').toSet()): PinSubmission? {
-        val containerId = when (kind) {
-            UnlockKind.PIN -> "keyguard_pin_view"
-            UnlockKind.PASSWORD -> "keyguard_password_view"
-            UnlockKind.PATTERN -> "keyguard_pattern_view"
+        if (KeyguardIds.containerIds(kind).none { node(root, it) != null }) {
+            unsupported(UnlockDiagnostics.Reason.CONTAINER_UNAVAILABLE)
         }
-        if (node(root, containerId) == null) unsupported(UnlockDiagnostics.Reason.CONTAINER_UNAVAILABLE)
         val field = entry(root, kind) ?: unsupported(UnlockDiagnostics.Reason.ENTRY_UNAVAILABLE)
         when (kind) {
             UnlockKind.PIN -> {
