@@ -4,6 +4,17 @@
 
 本文件记录 Android Phone Bridge 面向用户的主要版本变更。
 
+## [0.4.2-pre.2] - 2027-01-01
+
+### 新增
+- **Tailscale 专用部署的可选 `trustTailnet` 对端白名单模式**：支持配置 `trustTailnet: true` 与明确的 `trustTailnetPeers` 列表（或使用 `phone-bridge init --trust-tailnet --trust-tailnet-peer <IP>`），仅允许白名单内的 Tailscale 对端免令牌调用 `/api/call` 与 `/mcp`。
+
+### 调整与优化
+- **尾网访问边界与地址校验**：启用 `trustTailnet` 时，HTTP 与 WebSocket 升级均会以 `403` 拒绝非回环且非 tailnet 来源（`/admin/*` 仍强制要求令牌，设备凭证校验失败返回 `401`）；统一规范化 IPv6 与 IPv4 映射 IPv6 地址，拒绝 CIDR 网段、带前导零的 IPv4 与 `%接口名` 作用域后缀，排除回环与已知的 Bridge 本机地址，禁止与 `behindProxy` 同时启用，并在本机网卡枚举受限时回退为要求令牌（同时发出警告）。
+
+### 文档
+- 新增双语 `trustTailnet` 部署说明（涵盖对端白名单、Tailscale ACL 纵深防御与 Termux/Android VPN 接口限制）；将双语 README 中的演示动图替换为中英文三幕工作流展示 GIF。
+
 ## [0.4.2-pre.1] - 2026-12-28
 
 ### 新增

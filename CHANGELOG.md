@@ -4,6 +4,17 @@
 
 All notable user-facing changes to Android Phone Bridge are documented in this file.
 
+## [0.4.2-pre.2] - 2027-01-01
+
+### Added
+- **Opt-in `trustTailnet` peer allowlist mode for Tailscale-only deployments**: Configure `trustTailnet: true` with an explicit `trustTailnetPeers` list (or `phone-bridge init --trust-tailnet --trust-tailnet-peer <IP>`) so only allowlisted Tailscale peers may call `/api/call` and `/mcp` without the Bearer token.
+
+### Changed
+- **Tailnet access & address validation**: Reject non-loopback, non-tailnet sources with `403` on HTTP and WebSocket upgrades when `trustTailnet` is enabled (keeping `/admin/*` token-only and returning `401` for device credential failures); normalize IPv6 and IPv4-mapped IPv6 literals, reject CIDR ranges, leading-zero IPv4, and `%interface` zone IDs, exclude loopback and known local Bridge addresses even if listed, disallow combining `trustTailnet` with `behindProxy`, and fall back to requiring the token (with a warning) if local interface enumeration fails.
+
+### Docs
+- Added bilingual `trustTailnet` deployment guidance covering peer allowlists, Tailscale ACL defence-in-depth, and Termux/Android VPN interface caveats; replaced the README demo GIF with bilingual 3-act workflow showcase GIFs.
+
 ## [0.4.2-pre.1] - 2026-12-28
 
 ### Added
