@@ -15,6 +15,8 @@ async function main() {
       help: { type: 'boolean', short: 'h' }, version: { type: 'boolean' },
       'public-url': { type: 'string' }, host: { type: 'string' }, port: { type: 'string' },
       'behind-proxy': { type: 'boolean' }, 'allow-insecure-lan': { type: 'boolean' },
+      'trust-tailnet': { type: 'boolean' },
+      'trust-tailnet-peer': { type: 'string', multiple: true },
       qr: { type: 'boolean' }, 'no-qr': { type: 'boolean' }, json: { type: 'boolean' },
     } });
   const command = positionals[0];
@@ -22,13 +24,15 @@ async function main() {
   if (values.help || !command) {
     console.log(`phone-bridge <init|serve|pair|status|revoke|mcp> --config bridge.config.json
   init: --public-url URL --host ADDRESS --port NUMBER --behind-proxy --allow-insecure-lan
+        --trust-tailnet --trust-tailnet-peer IP (repeatable; at least one peer required,
+        and --allow-insecure-lan is also needed for an http://100.x.y.z publicUrl)
   pair: --qr (force terminal QR), --no-qr, --json
   --version`);
     return;
   }
   if (positionals.length > 1) throw new Error('Unexpected positional arguments');
   if (values.qr && (values['no-qr'] || values.json)) throw new Error('--qr cannot be combined with --no-qr or --json');
-  if (command !== 'init' && [values['public-url'], values.host, values.port, values['behind-proxy'], values['allow-insecure-lan']].some(value => value !== undefined)) {
+  if (command !== 'init' && [values['public-url'], values.host, values.port, values['behind-proxy'], values['allow-insecure-lan'], values['trust-tailnet'], values['trust-tailnet-peer']].some(value => value !== undefined)) {
     throw new Error('Configuration options apply to init only; edit the config file to change an existing deployment');
   }
   if (command !== 'pair' && [values.qr, values['no-qr'], values.json].some(value => value !== undefined)) throw new Error('Output options apply to pair only');
@@ -39,6 +43,9 @@ async function main() {
       ...(values.port !== undefined ? { port: Number(values.port) } : {}),
       ...(values['behind-proxy'] !== undefined ? { behindProxy: values['behind-proxy'] } : {}),
       ...(values['allow-insecure-lan'] !== undefined ? { allowInsecureLan: values['allow-insecure-lan'] } : {}),
+      ...(values['trust-tailnet'] !== undefined ? { trustTailnet: values['trust-tailnet'] } : {}),
+      ...(values['trust-tailnet-peer'] !== undefined
+        ? { trustTailnet: values['trust-tailnet'] ?? true, trustTailnetPeers: values['trust-tailnet-peer'] } : {}),
     });
     console.log(`Created ${values.config}; publicUrl must be reachable from the phone`); return;
   }
