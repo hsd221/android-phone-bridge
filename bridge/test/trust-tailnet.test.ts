@@ -138,7 +138,7 @@ test('with trustTailnet, loopback still needs the token and other sources are re
     let refused = 0;
     for (const host of candidates) {
       try {
-        const res = await fetch(`http://${host}:${address.port}/health`,
+        const res: Response = await fetch(`http://${host}:${address.port}/health`,
           { signal: AbortSignal.timeout(2000) });
         assert.equal(res.status, 403, host);
         assert.match((await res.json() as { error: string }).error, /Source address/);
