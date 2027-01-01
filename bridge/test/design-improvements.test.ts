@@ -74,7 +74,7 @@ test('lock is a separate empty operation rather than a power-key command', () =>
 test('status discovers bridge version and tool support with an offline or online phone', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'phone-design-status-'));
   const config: Config = { host: '127.0.0.1', port: 0, publicUrl: 'http://127.0.0.1:8787',
-    harnessToken: 'design-fixture-harness-at-least-32-characters', stateFile: join(dir, 'state.json'), requestTimeoutMs: 1000, allowInsecureLan: false, trustTailnet: false };
+    harnessToken: 'design-fixture-harness-at-least-32-characters', stateFile: join(dir, 'state.json'), requestTimeoutMs: 1000, allowInsecureLan: false };
   const bridge = createBridge(config);
   let ws: WebSocket | undefined;
   try {
@@ -135,7 +135,7 @@ test('stdio preserves useful legacy-bridge errors and marks uncertain operations
     const configPath = join(dir, 'config.json');
     await writeFile(configPath, JSON.stringify({ host: '127.0.0.1', port: address.port,
       publicUrl: `http://127.0.0.1:${address.port}`, harnessToken: 'design-fixture-harness-at-least-32-characters',
-      stateFile: join(dir, 'state.json'), requestTimeoutMs: 1000, allowInsecureLan: false, trustTailnet: false }), { mode: 0o600 });
+      stateFile: join(dir, 'state.json'), requestTimeoutMs: 1000, allowInsecureLan: false }), { mode: 0o600 });
     client = new Client({ name: 'design-error-test', version: '1' });
     await client.connect(new StdioClientTransport({ command: process.execPath,
       args: ['--import', 'tsx', 'bridge/src/cli.ts', 'mcp', '--config', configPath], stderr: 'pipe' }));

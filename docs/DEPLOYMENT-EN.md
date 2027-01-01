@@ -371,9 +371,19 @@ lets those WireGuard-authenticated peers replace the bearer token **for
 tool calls only** (`/api/call` and `/mcp`). The allowlist, not tailnet
 range membership, is the trust boundary: `100.64.0.0/10` also covers
 carrier CGNAT and other VPNs, and a local app dialing the Bridge host's
-own tailnet address routes via loopback with that address as its source,
-which no ACL ever sees — so the Bridge's own addresses are always
-excluded, even if listed.
+own tailnet address routes via loopback with that address as its source.
+Tailscale ACLs cannot see that traffic.
+
+**List only remote harness IPs. Never add any of the Bridge host's own
+addresses.** Each entry must be a single tailnet IP. CIDR ranges, IPv4
+octets with leading zeros and IPv6 zone IDs such as `%tun0` are rejected.
+Compressed and expanded IPv6 addresses match equally. The Bridge excludes
+addresses reported by the OS and literal IPs in `host` and `publicUrl`.
+Termux on an unrooted Android device may miss the Tailscale VPN interface.
+The Bridge does not resolve hostnames to discover additional local IPs.
+If the OS denies access to the interface list, even listed peers need the token.
+If you cannot verify the peer addresses, leave `trustTailnet` off and use
+the token.
 
 1. Set `host` to `0.0.0.0`, `publicUrl` to the Bridge's tailnet address
    (e.g., `http://100.x.y.z:8787`), `"allowInsecureLan": true`,
@@ -387,8 +397,9 @@ excluded, even if listed.
 2. Restrict the port with a Tailscale ACL so only the harness node can
    reach it, e.g. allow `tcp:8787` from the harness node to the Bridge
    node and nothing else. This is defence in depth: the allowlist already
-   decides who may call tools, but the ACL also keeps every other tailnet
-   device from reaching pairing/admin/health at all. Mind subnet routers
+   decides who may call tools. Without the ACL, other tailnet devices can
+   reach `/health` and consume the shared limit of 30 pairing attempts per
+   minute on `/pair`. Mind subnet routers
    — traffic SNATed through one arrives with the router's tailnet
    address, so allowlist the router only if you mean to trust everything
    behind it.
@@ -401,8 +412,8 @@ Boundaries that stay in force:
   (`100.64.0.0/10`, `fd7a:115c:a1e0::/48`) are refused with `403` on
   HTTP and WebSocket, so binding `0.0.0.0` does not expose the Bridge
   to the Wi-Fi LAN.
-- Loopback and self-address callers get no trust: local processes still
-  need the token, even if the host's own tailnet address is allowlisted.
+- Loopback and known local addresses still need the token for tool calls,
+  even if listed.
 - A tailnet-range source that is not allowlisted gets no trust either;
   it still needs the token for tool calls.
 - `/admin/*` (pairing, revoke, status) always requires the

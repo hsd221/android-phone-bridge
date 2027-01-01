@@ -349,8 +349,16 @@ HTTPS 源释放密钥，而 Android 版 Tailscale 无法为手机的 MagicDNS �
 白名单内经 WireGuard 认证的对端可替代 Bearer 令牌，**但仅限工具调用**
 （`/api/call` 与 `/mcp`）。信任边界是白名单本身，而非 tailnet 网段成员
 身份：`100.64.0.0/10` 同时覆盖运营商 CGNAT 与其他 VPN；本机应用拨打
-Bridge 主机自身的 tailnet 地址时会经回环路由、源地址即该地址，ACL 根本
-看不到这类流量——因此 Bridge 自身地址永远被排除，即使被写入白名单。
+Bridge 主机自身的 tailnet 地址时会经回环路由，源地址就是该地址，
+Tailscale ACL 看不到这类流量。
+
+**白名单只填写远端调用方的 IP，切勿填写 Bridge 本机的任何地址。**
+每项必须是单个 tailnet IP，不能填写 CIDR 网段、带前导零的 IPv4 或带
+`%接口名` 的 IPv6。IPv6 的压缩和展开写法等效。Bridge 会排除系统列出的
+本机地址，以及 `host` 和 `publicUrl` 中直接写明的 IP。非 root Android
+上的 Termux 可能看不到 Tailscale 的 VPN 接口，Bridge 也不会通过解析域名
+来补全本机地址。如果系统拒绝列出网卡，白名单内的对端也需要令牌。
+无法确认对端地址时，请保持 `trustTailnet` 关闭并使用令牌。
 
 1. 在 `bridge.config.json` 中将 `host` 设为 `0.0.0.0`、`publicUrl` 设为
    Bridge 的 tailnet 地址（如 `http://100.x.y.z:8787`），并设置
@@ -362,7 +370,8 @@ Bridge 主机自身的 tailnet 地址时会经回环路由、源地址即该地�
    而白名单为空是配置错误。配对前在手机端开启**“允许本地 HTTP 连接”**。
 2. 用 Tailscale ACL 限制该端口，仅允许调用方节点访问，例如只放行调用方
    节点到 Bridge 节点的 `tcp:8787`。这是纵深防御：白名单已决定谁能调用
-   工具，但 ACL 还能阻止其他 tailnet 设备触及配对/管理/健康端点。注意
+   工具，但其他 tailnet 设备仍可访问 `/health`，也能消耗 `/pair` 共享的
+   每分钟 30 次配对尝试额度。ACL 可以限制这些访问。注意
    子网路由器——经其 SNAT 转发的流量会以路由器的 tailnet 地址到达，
    只有确需信任其后全部设备时才把路由器加入白名单。
 3. 手机端按应用/按工具授权与暂停控制仍是第二层防线，不受此选项影响。
@@ -372,8 +381,7 @@ Bridge 主机自身的 tailnet 地址时会经回环路由、源地址即该地�
 - 来源既非回环、也非 tailnet（`100.64.0.0/10`、
   `fd7a:115c:a1e0::/48`）的请求在 HTTP 与 WebSocket 上均被拒绝（`403`），
   因此绑定 `0.0.0.0` 不会把 Bridge 暴露给 Wi-Fi 局域网。
-- 回环与自身地址调用方不获得信任：本机进程仍需令牌，即使主机自身
-  tailnet 地址在白名单中。
+- 回环地址和 Bridge 已识别的本机地址即使出现在白名单中，调用工具也仍需令牌。
 - 不在白名单内的 tailnet 网段来源同样不获得信任，调用工具仍需令牌。
 - `/admin/*`（配对、撤销、状态）始终要求 `harnessToken`，即使来自
   tailnet。
