@@ -49,6 +49,7 @@ class QrScannerActivity : Activity(), TextureView.SurfaceTextureListener {
     private var workerHandler: Handler? = null
     private var previewSize = Size(640, 480)
     private var sensorOrientation = 90
+    private var frontFacing = false
     private var autofocus = CaptureRequest.CONTROL_AF_MODE_OFF
     private val found = AtomicBoolean(false)
 
@@ -102,6 +103,7 @@ class QrScannerActivity : Activity(), TextureView.SurfaceTextureListener {
             } ?: manager.cameraIdList.firstOrNull() ?: throw IllegalStateException()
             val info = manager.getCameraCharacteristics(id)
             sensorOrientation = info.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
+            frontFacing = info.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_FRONT
             val focusModes = info.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES) ?: intArrayOf()
             autofocus = if (CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE in focusModes) CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE
                 else CaptureRequest.CONTROL_AF_MODE_OFF
@@ -207,7 +209,7 @@ class QrScannerActivity : Activity(), TextureView.SurfaceTextureListener {
             setValues(
                 QrPreviewTransform.values(
                     width, height, previewSize.width, previewSize.height,
-                    sensorOrientation, rotation,
+                    sensorOrientation, rotation, frontFacing,
                 ),
             )
         }
