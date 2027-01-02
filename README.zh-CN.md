@@ -113,7 +113,7 @@ docker compose exec bridge node /app/dist/cli.js pair
 
 1. 从 [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases/latest) 下载 `phone-bridge-<版本>.apk` 并核对页面显示的 SHA-256 摘要，安装至 Android 11+ 设备。
    > **从 v0.4.0 之前版本升级？** 因签名密钥变更，需先卸载旧版 APK 再安装（`v0.4.0` → `v0.4.1` 可直接覆盖升级）。
-2. 首次打开或免责声明更新时，请先阅读声明，等待 3 秒后点击 **同意并继续**；若安装包包含可选崩溃上报，按需选择是否开启（默认不开启，之后可随时在“设置”中修改）。随后在 **连接** 页扫码配对，或手动输入 Bridge 地址与配对码。走局域网 HTTP 试跑时需先打开 **允许本地 HTTP 连接**。
+2. 首次打开或免责声明更新时，请先阅读声明，等待 3 秒后点击 **同意并继续**；若安装包包含可选崩溃上报（Google Firebase Crashlytics，默认关闭且不初始化），按需选择是否开启，之后可随时在 **设置** 中修改（详见[隐私与可选崩溃上报](#隐私与可选崩溃上报)）。随后在 **连接** 页扫码配对，或手动输入 Bridge 地址与配对码。走局域网 HTTP 试跑时需先打开 **允许本地 HTTP 连接**。
 3. 在 **设置** 与 **访问** 页开启无障碍服务、后台保活、所需工具开关和目标应用权限，初次测试建议先只放行计算器等单个应用。
 
 > [!NOTE]
@@ -283,6 +283,18 @@ flowchart LR
 | [更新日志 (CHANGELOG.zh-CN.md)](CHANGELOG.zh-CN.md) | 版本发布历史与面向用户的变更汇总（[English](CHANGELOG.md)） |
 | [参与贡献指南 (CONTRIBUTING.zh-CN.md)](CONTRIBUTING.zh-CN.md) | 本地开发环境、校验命令、安全设计边界与 PR 规范（[English](CONTRIBUTING.md)） |
 | [安全策略 (SECURITY.zh-CN.md)](SECURITY.zh-CN.md) | 安全基线说明与私密漏洞披露渠道（[English](SECURITY.md)） |
+
+---
+
+## 隐私与可选崩溃上报
+
+控制流量、屏幕内容、截图、剪贴板、通知、定位和输入数据都只走你自建的 Bridge，不会经过 Firebase 或任何第三方云中转。
+
+- **发往 Google，而非你的 Bridge**：可选崩溃上报使用 **Google Firebase Crashlytics**（不含 Firebase Analytics 与 `AD_ID`），开启后会向 Google 发送闪退/ANR 与基础会话报告（无崩溃时也会上报基础会话）。应用不会主动附带用户内容、Bridge 地址或凭据，但意外崩溃自带的错误文字会按原样发送；受网络环境限制，可能无法正常上报。
+- **默认关闭且不初始化**：已设为 `firebase_crashlytics_collection_enabled=false` 并移除 `FirebaseInitProvider`，仅在你明确同意后才会在主进程初始化（首次启动时会询问）。之后可随时在 **设置** 中开关；关闭会停止后续上传、删除手机上尚未发出的报告，且下次启动不再初始化，但不会删除已上传到 Google 的报告。
+- **按构建配置决定**：官方 Release 仅在构建时提供 `google-services.json`（可选 CI Secret `GOOGLE_SERVICES_JSON_BASE64`）才会包含 Crashlytics。如果你介意手机里有 Firebase 组件，可以直接从源码自行构建——不放 `google-services.json`（仓库默认）或加上 `-PdisableFirebase=true`，构建会跳过 Firebase 插件与依赖，产物不会包含任何 Firebase SDK 代码，也不会弹出询问或显示相关设置项。
+
+具体上报字段、保留时长与隐私说明见 [SECURITY.zh-CN.md](SECURITY.zh-CN.md)。
 
 ---
 

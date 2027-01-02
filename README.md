@@ -112,7 +112,7 @@ docker compose exec bridge node /app/dist/cli.js pair
 
 1. Download `phone-bridge-<version>.apk` from [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases/latest), verify the SHA-256 digest shown on the release page, and install on Android 11+.
    > **Upgrading from pre-v0.4.0?** Uninstall the old APK first due to the signing-key change (`v0.4.0` → `v0.4.1` updates in place).
-2. On first launch or when the disclaimer is updated, read the notice and wait three seconds before tapping **Agree and continue**. If your build includes optional crash reporting, choose whether to enable it (off by default, changeable anytime in Settings). Then open the **Connection** tab to tap **Scan to pair**, or enter the Bridge URL and one-time code manually. If connecting over plain local Wi-Fi HTTP, turn on **Allow local HTTP connection** first.
+2. On first launch or when the disclaimer is updated, read the notice and wait three seconds before tapping **Agree and continue**. If your build includes optional crash reporting (Google Firebase Crashlytics, off and uninitialized by default), choose whether to opt in—you can change this anytime in **Settings** (see [Privacy & Optional Crash Reporting](#privacy--optional-crash-reporting)). Then open the **Connection** tab to tap **Scan to pair**, or enter the Bridge URL and one-time code manually. If connecting over plain local Wi-Fi HTTP, turn on **Allow local HTTP connection** first.
 3. Open **Settings** and **Access** to enable Accessibility, background exemptions, desired tool toggles, and target app permissions. Start with a single app like Calculator when testing.
 
 > [!NOTE]
@@ -282,6 +282,18 @@ Set `maxBytes` per call. Add `"onOversize": "thumbnail"` to have the phone send 
 | [Changelog (CHANGELOG.md)](CHANGELOG.md) | [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md) | Release history and user-visible changes |
 | [Contributing (CONTRIBUTING.md)](CONTRIBUTING.md) | [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md) | Development setup, local checks, design boundaries & PR checklist |
 | [Security Policy (SECURITY.md)](SECURITY.md) | [SECURITY.zh-CN.md](SECURITY.zh-CN.md) | Security invariants and private vulnerability reporting |
+
+---
+
+## Privacy & Optional Crash Reporting
+
+Control traffic, screens, screenshots, clipboard, notifications, location, and input go only to your self-hosted Bridge—never through Firebase or any third-party cloud relay.
+
+- **Sent to Google, not your Bridge**: Optional crash reporting uses **Google Firebase Crashlytics** (no Firebase Analytics or `AD_ID`) and sends crash/ANR and basic session reports (even without a crash) to Google. The app does not attach user content, Bridge URLs, or credentials, though unexpected crash error messages are sent as-is.
+- **Off until you opt in**: `firebase_crashlytics_collection_enabled=false` is set and `FirebaseInitProvider` is removed, so Firebase stays off and uninitialized until you opt in (prompted on first launch; main process only). Toggle it anytime in **Settings**—turning it off stops further uploads and deletes unsent local reports (and skips initialization on the next launch), but does not delete reports already uploaded to Google.
+- **Optional at build time**: Official Release builds include Crashlytics only when built with `google-services.json` (optional CI secret `GOOGLE_SERVICES_JSON_BASE64`). If you would rather not have Firebase on your phone at all, build from source without `google-services.json` (the repo default) or pass `-PdisableFirebase=true`—the build skips Firebase plugins and dependencies, excludes Firebase SDK code from the APK, and hides both the prompt and Settings toggle.
+
+See [SECURITY.md](SECURITY.md) for the exact data fields, retention period, and privacy details.
 
 ---
 
