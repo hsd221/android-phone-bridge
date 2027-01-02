@@ -20,7 +20,7 @@
 
 ## 关键技术细节
 
-三种部署形态共用同一份 Bridge 代码：Docker 多阶段构建剔除开发依赖，以非 Root 用户运行并将配置与身份写入外部数据卷；单文件程序使用 Node.js 22 SEA，将 CLI 与依赖打包为 CommonJS 后注入对应平台的 Node 运行时。`ws` 可选原生加速模块统一走 JavaScript 回退，不从磁盘动态加载插件。`scripts/package-binary.mjs` 要求本机运行 Node.js 22，构建当前平台的可执行文件；分发工作流（`.github/workflows/distribution.yml`）在手动触发时构建 Linux x64/arm64 与 Windows x64 单文件及多架构容器镜像，推送 `v*` 标签时额外在受保护 `release` 环境中完成 Android Release APK 签名、推送多架构镜像至 `ghcr.io/hsd221/android-phone-bridge`，并自动创建 GitHub Release 草稿上传 APK、三平台单文件与离线容器归档 `phone-bridge-container.tar`。
+三种部署形态共用同一份 Bridge 代码：Docker 多阶段构建剔除开发依赖，以非 Root 用户运行并将配置与身份写入外部数据卷；单文件程序使用 Node.js 22 SEA，将 CLI 与依赖打包为 CommonJS 后注入对应平台的 Node 运行时。`ws` 可选原生加速模块统一走 JavaScript 回退，不从磁盘动态加载插件。`scripts/package-binary.mjs` 要求本机运行 Node.js 22，构建当前平台的可执行文件；分发工作流（`.github/workflows/distribution.yml`）在手动触发时构建 Linux x64/arm64 与 Windows x64 单文件及多架构容器镜像，推送 `v*` 标签时额外在受保护 `release` 环境中完成 Android Release APK 签名（可选通过 `GOOGLE_SERVICES_JSON_BASE64` Secret 写入 `android/app/google-services.json`，以 `umask 077` 落盘并校验 JSON 及目标包名，`if: always()` 清理；未设或为空白时跳过 Firebase Crashlytics 且不阻断发布）、推送多架构镜像至 `ghcr.io/hsd221/android-phone-bridge`，并自动创建 GitHub Release 草稿上传 APK、三平台单文件与离线容器归档 `phone-bridge-container.tar`。
 
 `QrScannerActivity` 通过 Camera2 获取预览与 YUV 图像流，仅将亮度平面传入 ZXing `QRCodeReader` 解码并限制频次，退出或退至后台即关闭相机，不引入额外相机框架或模型文件。二维码经 `PairingPayload` 校验后，在 `MainActivity` 弹出地址确认框并复用常规配对流程。
 
@@ -81,3 +81,4 @@ Shizuku 与无障碍路径共用 `KeyguardUi` 的系统窗口归属、默认显�
 
 - **Bridge 不落盘内容**：Bridge 只做协议转换与请求转发，手机传回的屏幕树、截图、GPS 坐标与输入文本不会写入日志或本地文件。
 - **防自身界面被控（`FLAG_SECURE`）**：主应用界面强制启用系统 `FLAG_SECURE`，策略层硬编码禁止远程查看或操作自身包名，防止 Agent 读取或修改自身授权配置。
+- **可选崩溃上报（Firebase Crashlytics）**：仅当存在 `android/app/google-services.json` 且未传入 `-PdisableFirebase=true` 时切换至 `src/firebase` 后端，直接依赖仅声明 `firebase-crashlytics`（会传递引入 `firebase-sessions` 等组件，不含 Analytics 与 `AD_ID` 依赖），否则编译为零依赖的 `src/noFirebase` 空实现。`AndroidManifest.xml` 默认设 `firebase_crashlytics_collection_enabled=false` 并以 `tools:node="remove"` 移除 `FirebaseInitProvider`；开关记录在独立的 `crash_reporting` `SharedPreferences`（不触发 `BridgeService` 监听），仅在主进程（`Application.getProcessName() == packageName`，排除 Shizuku 辅助进程）且用户显式同意后初始化。从未选或关闭切到开启（`clearPending = true`）时先停用采集、调用 `deleteUnsentReports()` 后再启用，以避免补传同意前的旧缓存；关闭时停用采集并清除本地待发报告（若当前进程未初始化则不主动初始化）。开启后会上报基础会话事件与崩溃/ANR 报告，包含崩溃与无响应堆栈、错误类型和提示文字、设备与系统信息（如型号、系统版本、内存与存储等）、应用版本及随机安装编号；应用不会主动附带工具报错、屏幕内容、截图、剪贴板、通知、定位、Bridge 地址或凭据，但意外崩溃自带的错误文字会按原样发送。

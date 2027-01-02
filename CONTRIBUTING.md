@@ -86,6 +86,8 @@ On Windows PowerShell, use `.\gradlew.bat` instead of `./gradlew`. To also verif
 ./gradlew :app:lintRelease :app:assembleRelease
 ```
 
+Local builds do not require `google-services.json` and default to the zero-dependency `noFirebase` backend. Placing `android/app/google-services.json` enables optional Firebase Crashlytics; pass `-PdisableFirebase=true` to force a Firebase-free build (recommended when running instrumentation tests such as `AppUpdateUiTest` with a local config present).
+
 ### 3. Android Emulator E2E (Optional Locally; Runs in CI)
 
 With a disposable Android emulator running (for example `emulator-5554`) and debug APKs built (`:app:assembleDebug :app:assembleDebugAndroidTest :demo:assembleDebug`):
@@ -109,7 +111,7 @@ Additional targeted suites (`test:android:boot`, `test:android:unlock`, `test:an
    - If user-facing UI copy changes, update both `android/app/src/main/res/values/strings.xml` (Simplified Chinese) and `android/app/src/main/res/values-en/strings.xml` (English).
    - If CLI options, protocol contracts, or documented behavior change, update both English (`docs/*-EN.md`) and Simplified Chinese (`docs/*.md`) documentation.
 5. **Do not bump versions**: Leave `version` in `package.json` and `versionCode` / `versionName` in `android/app/build.gradle.kts` unchanged; maintainers manage release versioning.
-6. **Keep secrets and local files out of Git**: Never commit `bridge.config.json`, `bridge-state.json`, `.env`, keystores, credentials, or personal device logs.
+6. **Keep secrets and local files out of Git**: Never commit `bridge.config.json`, `bridge-state.json`, `.env`, keystores, credentials, `android/app/google-services.json`, `android/app/src/*/google-services.json`, or personal device logs.
 7. **Commit messages**: Use clear [Conventional Commits](https://www.conventionalcommits.org/) style matching the repository history (e.g., `fix(android): ...`, `feat(bridge): ...`, `docs: ...`, `test: ...`).
 
 ## Reporting Bugs & Security Vulnerabilities

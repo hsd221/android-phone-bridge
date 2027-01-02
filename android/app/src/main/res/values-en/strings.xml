@@ -606,4 +606,11 @@ Go back and reopen this page.</string>
     <string name="err_error_with_source">%1$s (%2$s)</string>
     <string name="package_name_hint">Package name, e.g. com.example.app</string>
     <string name="bridge_url_hint">https://bridge.example.com</string>
+    <string name="crash_reporting_title">Crash reports</string>
+    <string name="crash_reporting_toggle">Send crash reports</string>
+    <string name="crash_reporting_toggle_detail">Uses Firebase Crashlytics for crash, freeze, and basic session reports.</string>
+    <string name="crash_reporting_detail">Includes crash and freeze stack traces, error types and messages, basic session events, device and OS info (such as model, Android version, memory, and storage), app version, and a random installation ID. The app does not attach tool errors, screen content, screenshots, clipboard, notifications, location, Bridge address, or credentials. Unexpected crash error messages are sent as-is. Turning it off deletes reports waiting to be sent.</string>
+    <string name="crash_reporting_prompt_message">If turned on, this app sends crash and basic session reports via Firebase Crashlytics to help fix crashes and freezes.\n\nIncluded: stack traces, error types and messages, basic session info, device and OS info (such as model, Android version, memory, and storage), app version, and a random installation ID.\nNot attached: tool errors, screen content, screenshots, clipboard, notifications, location, Bridge address, or credentials. Unexpected crash error messages are sent as-is.\n\nNothing is turned on or sent before you choose. You can change this anytime in Settings.</string>
+    <string name="crash_reporting_enable">Turn on</string>
+    <string name="crash_reporting_decline">Keep off</string>
 </resources>

@@ -47,5 +47,8 @@
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
         </receiver>
         <provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="${applicationId}.shizuku" android:multiprocess="false" android:enabled="true" android:exported="true" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+        <!-- 默认关闭 Crashlytics 自动采集并移除自动初始化，仅在主进程且用户显式同意后启用。 -->
+        <meta-data android:name="firebase_crashlytics_collection_enabled" android:value="false" />
+        <provider android:name="com.google.firebase.provider.FirebaseInitProvider" android:authorities="${applicationId}.firebaseinitprovider" tools:node="remove" tools:ignore="MissingClass" />
     </application>
 </manifest>

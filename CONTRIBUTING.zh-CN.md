@@ -86,6 +86,8 @@ Windows PowerShell 请使用 `.\gradlew.bat`。如需同时检查 Release 构建
 ./gradlew :app:lintRelease :app:assembleRelease
 ```
 
+本地构建无需 `google-services.json`，默认使用零依赖的 `noFirebase` 实现。放置 `android/app/google-services.json` 后会自动启用可选的 Firebase Crashlytics；传入 `-PdisableFirebase=true` 可强制禁用（若本地保留了该文件，运行 `AppUpdateUiTest` 等仪器测试时建议加上此参数）。
+
 ### 3. Android 模拟器端到端测试（本地可选，CI 会自动执行）
 
 在启动专用测试模拟器（例如 `emulator-5554`）并编好测试包（`:app:assembleDebug :app:assembleDebugAndroidTest :demo:assembleDebug`）后运行：
@@ -109,7 +111,7 @@ npm run test:android -- emulator-5554
    - 修改界面文案时，请同时更新 `android/app/src/main/res/values/strings.xml`（简体中文）与 `android/app/src/main/res/values-en/strings.xml`（英文）。
    - 修改 CLI 参数、协议契约或对外行为时，请同步更新英文（`docs/*-EN.md`）与中文（`docs/*.md`）文档。
 5. **不要修改版本号**：请保持 `package.json` 的 `version` 与 `android/app/build.gradle.kts` 的 `versionCode` / `versionName` 不变，版本发布由维护者统一处理。
-6. **严禁提交敏感与本地文件**：切勿提交 `bridge.config.json`、`bridge-state.json`、`.env`、签名密钥、真实令牌或包含隐私内容的设备日志。
+6. **严禁提交敏感与本地文件**：切勿提交 `bridge.config.json`、`bridge-state.json`、`.env`、签名密钥、真实令牌、`android/app/google-services.json`、`android/app/src/*/google-services.json` 或包含隐私内容的设备日志。
 7. **提交信息格式**：遵循仓库现有的 [Conventional Commits](https://www.conventionalcommits.org/) 风格（例如 `fix(android): ...`、`feat(bridge): ...`、`docs: ...`、`test: ...`）。
 
 ## 问题反馈与安全漏洞披露

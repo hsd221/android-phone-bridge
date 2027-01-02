@@ -112,7 +112,7 @@ docker compose exec bridge node /app/dist/cli.js pair
 
 1. Download `phone-bridge-<version>.apk` from [GitHub Releases](https://github.com/hsd221/android-phone-bridge/releases/latest), verify the SHA-256 digest shown on the release page, and install on Android 11+.
    > **Upgrading from pre-v0.4.0?** Uninstall the old APK first due to the signing-key change (`v0.4.0` → `v0.4.1` updates in place).
-2. On first launch or when the disclaimer is updated, read the notice and wait three seconds before tapping **Agree and continue**. Then open the **Connection** tab to tap **Scan to pair**, or enter the Bridge URL and one-time code manually. If connecting over plain local Wi-Fi HTTP, turn on **Allow local HTTP connection** first.
+2. On first launch or when the disclaimer is updated, read the notice and wait three seconds before tapping **Agree and continue**. If your build includes optional crash reporting, choose whether to enable it (off by default, changeable anytime in Settings). Then open the **Connection** tab to tap **Scan to pair**, or enter the Bridge URL and one-time code manually. If connecting over plain local Wi-Fi HTTP, turn on **Allow local HTTP connection** first.
 3. Open **Settings** and **Access** to enable Accessibility, background exemptions, desired tool toggles, and target app permissions. Start with a single app like Calculator when testing.
 
 > [!NOTE]

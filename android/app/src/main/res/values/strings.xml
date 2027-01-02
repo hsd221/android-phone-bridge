@@ -591,4 +591,11 @@
     <string name="err_error_with_source">%1$s（%2$s）</string>
     <string name="package_name_hint">包名，例如 com.example.app</string>
     <string name="bridge_url_hint">https://bridge.example.com</string>
+    <string name="crash_reporting_title">崩溃报告</string>
+    <string name="crash_reporting_toggle">允许发送崩溃报告</string>
+    <string name="crash_reporting_toggle_detail">使用 Firebase Crashlytics 发送闪退、无响应与基础会话报告。</string>
+    <string name="crash_reporting_detail">包含闪退与无响应的堆栈记录、错误类型和提示文字、应用会话记录、设备与系统信息（如型号、系统版本、内存与存储等）、应用版本和随机安装编号。应用不会主动附带工具报错、屏幕内容、截图、剪贴板、通知、定位、Bridge 地址或凭据，但意外崩溃自带的错误文字会按原样发送。关闭后会删除手机里尚未发出的报告。</string>
+    <string name="crash_reporting_prompt_message">开启后，应用会通过 Firebase Crashlytics 发送崩溃与会话信息，帮助排查闪退和无响应。\n\n报告包含：堆栈记录、错误类型和提示文字、基础会话信息、设备与系统信息（如型号、系统版本、内存与存储等）、应用版本和随机安装编号。\n不会主动附带：工具报错、屏幕内容、截图、剪贴板、通知、定位、Bridge 地址或凭据；意外崩溃自带的错误文字会按原样发送。\n\n选择前不会启用该功能，也不会发送任何数据，之后可随时在“设置”中修改。</string>
+    <string name="crash_reporting_enable">开启</string>
+    <string name="crash_reporting_decline">不开启</string>
 </resources>

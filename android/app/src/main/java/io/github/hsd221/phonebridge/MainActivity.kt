@@ -86,7 +86,10 @@ class MainActivity : Activity() {
     private lateinit var checkUpdatesButton: Button
     private lateinit var downloadUpdateButton: Button
     private val disclaimer by lazy { Disclaimer(this) }
+    private val crashReportingPrefs by lazy { CrashReportingPrefs(this) }
     private var disclaimerDialog: AlertDialog? = null
+    private var crashReportingDialog: AlertDialog? = null
+    private var crashReportingToggle: ToggleRow? = null
     private var updateDialog: AlertDialog? = null
     private var resumed = false
     private var notifyAfterPairing = false
@@ -120,6 +123,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume(); resumed = true; BridgeService.activityVisible = true
         if (!disclaimer.acknowledged) showDisclaimer(required = true)
+        else maybeShowCrashReportingPrompt()
         requestNotificationAfterPairing()
         if (prefs.identity != null || prefs.pendingRevocation != null) BridgeService.start(this)
         refresh?.cancel()
@@ -135,6 +139,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         pairingRequest.changed = null; updateCheckRequest.changed = null
         disclaimerDialog?.setOnDismissListener(null); disclaimerDialog?.dismiss(); disclaimerDialog = null
+        crashReportingDialog?.setOnDismissListener(null); crashReportingDialog?.dismiss(); crashReportingDialog = null
         updateDialog?.setOnDismissListener(null); updateDialog?.dismiss(); updateDialog = null
         pairingQrDialog?.dismiss(); pairingQrDialog = null
         if (!isChangingConfigurations) updateCheckRequest.close()
@@ -378,6 +383,16 @@ class MainActivity : Activity() {
         permissionRow(execution, "adb", getString(R.string.permission_adb), R.id.system_adb_status, last = true) {
             runCatching { ShizukuSupport(this@MainActivity).requestPermission() }.onFailure { message(it.message ?: getString(R.string.authorization_failed)) }
         }
+        if (CrashReporting.available) {
+            val crashReports = ui.section(this, getString(R.string.crash_reporting_title), getString(R.string.crash_reporting_detail))
+            crashReportingToggle = ui.toggle(getString(R.string.crash_reporting_toggle), getString(R.string.crash_reporting_toggle_detail), R.id.crash_reporting_enabled) { enabled ->
+                saveSettings {
+                    check(CrashReporting.applyChoice(this@MainActivity, if (enabled) CrashReportChoice.ENABLED else CrashReportChoice.DISABLED, crashReportingPrefs)) {
+                        getString(R.string.save_error)
+                    }
+                }
+            }.also { crashReports.addView(it) }
+        }
         ui.addButton(this, getString(R.string.disclaimer_title), ButtonKind.QUIET, R.id.open_disclaimer) {
             showDisclaimer(required = false)
         }
@@ -396,8 +411,44 @@ class MainActivity : Activity() {
         disclaimerDialog = dialog
         dialog.setOnDismissListener {
             disclaimerDialog = null
+            maybeShowCrashReportingPrompt()
             requestNotificationAfterPairing()
             showUpdatePrompt()
+        }
+    }
+    private fun maybeShowCrashReportingPrompt() {
+        if (!resumed || isFinishing || isDestroyed || disclaimerDialog != null || crashReportingDialog?.isShowing == true) return
+        if (!CrashReporting.shouldPrompt(CrashReporting.available, crashReportingPrefs.read())) return
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(R.string.crash_reporting_title)
+            .setMessage(R.string.crash_reporting_prompt_message)
+            .setCancelable(false)
+            .setNegativeButton(R.string.crash_reporting_decline, null)
+            .setPositiveButton(R.string.crash_reporting_enable, null)
+            .create()
+        dialog.setCanceledOnTouchOutside(false)
+        crashReportingDialog = ui.showDialog(dialog)
+        dialog.setOnDismissListener {
+            if (crashReportingDialog === dialog) crashReportingDialog = null
+            requestNotificationAfterPairing()
+            showUpdatePrompt()
+        }
+        fun choose(choice: CrashReportChoice) {
+            val saved = CrashReporting.applyChoice(this, choice, crashReportingPrefs)
+            if (!saved) {
+                Toast.makeText(this, R.string.save_error, Toast.LENGTH_SHORT).show()
+                return
+            }
+            updateStatus()
+            dialog.dismiss()
+        }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).apply {
+            id = R.id.crash_reporting_prompt_enable
+            setOnClickListener { choose(CrashReportChoice.ENABLED) }
+        }
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).apply {
+            id = R.id.crash_reporting_prompt_decline
+            setOnClickListener { choose(CrashReportChoice.DISABLED) }
         }
     }
     private fun renderUpdateStatus() {
@@ -422,7 +473,7 @@ class MainActivity : Activity() {
     }
     private fun updatesChanged() { renderUpdateStatus(); showUpdatePrompt() }
     private fun showUpdatePrompt() {
-        if (!resumed || isFinishing || disclaimerDialog != null || updateDialog?.isShowing == true) return
+        if (!resumed || isFinishing || isDestroyed || disclaimerDialog != null || crashReportingDialog != null || updateDialog?.isShowing == true) return
         val available = updateCheckRequest.pendingPrompt ?: return
         val skipped = updatePrefs.getString(SKIPPED_VERSION, null)?.let(AppVersion::parse)
         if (skipped != null && available.version <= skipped) {
@@ -575,7 +626,7 @@ class MainActivity : Activity() {
         pairingRequest.error?.let(::showPairingError)
     }
     private fun requestNotificationAfterPairing() {
-        if (!resumed || !notifyAfterPairing || disclaimerDialog != null) return
+        if (!resumed || !notifyAfterPairing || disclaimerDialog != null || crashReportingDialog != null) return
         notifyAfterPairing = false
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 11)
@@ -627,6 +678,7 @@ class MainActivity : Activity() {
         }
         appSummary.bindDetail(summary)
         shizukuToggle.bind(prefs.shizukuEnabled)
+        crashReportingToggle?.bind(crashReportingPrefs.read() == CrashReportChoice.ENABLED)
         val liveUpdates = BridgeNotificationChannels.liveUpdateAvailability(this)
         liveUpdatesToggle.toggle.isEnabled = liveUpdates == LiveUpdateAvailability.AVAILABLE
         liveUpdatesToggle.bind(prefs.liveUpdatesEnabled && liveUpdates == LiveUpdateAvailability.AVAILABLE)

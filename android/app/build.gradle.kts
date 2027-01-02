@@ -3,6 +3,13 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val firebaseEnabled = file("google-services.json").isFile &&
+    !providers.gradleProperty("disableFirebase").orNull.equals("true", ignoreCase = true)
+if (firebaseEnabled) {
+    apply(plugin = "com.google.gms.google-services")
+    apply(plugin = "com.google.firebase.crashlytics")
+}
+
 android {
     namespace = "io.github.hsd221.phonebridge"
     compileSdk = 36
@@ -15,6 +22,9 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { aidl = true; buildConfig = true }
+    sourceSets.getByName("main") {
+        java.srcDir(if (firebaseEnabled) "src/firebase/java" else "src/noFirebase/java")
+    }
     val releaseKeystore = providers.environmentVariable("PHONE_BRIDGE_KEYSTORE")
     if (releaseKeystore.isPresent) {
         signingConfigs {
@@ -43,6 +53,11 @@ dependencies {
     implementation("com.google.zxing:core:3.5.4")
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+    if (firebaseEnabled) {
+        // 仅接入 Crashlytics（崩溃/ANR），不引入 Analytics 或 AD_ID 依赖。
+        implementation(platform("com.google.firebase:firebase-bom:35.3.0"))
+        implementation("com.google.firebase:firebase-crashlytics")
+    }
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20250107")
     androidTestImplementation("androidx.test:runner:1.7.0")

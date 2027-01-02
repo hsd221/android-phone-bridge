@@ -19,6 +19,9 @@
     <item type="id" name="update_notes" />
     <item type="id" name="toggle_update_notes" />
     <item type="id" name="open_releases" />
+    <item type="id" name="crash_reporting_enabled" />
+    <item type="id" name="crash_reporting_prompt_enable" />
+    <item type="id" name="crash_reporting_prompt_decline" />
     <item type="id" name="open_disclaimer" />
     <item type="id" name="manage_unlock" />
     <item type="id" name="unlock_enabled" />

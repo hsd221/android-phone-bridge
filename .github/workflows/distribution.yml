@@ -152,6 +152,31 @@ jobs:
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_PATH"
           chmod 600 "$KEYSTORE_PATH"
           echo "path=${KEYSTORE_PATH}" >> "$GITHUB_OUTPUT"
+      - name: Prepare optional Firebase Crashlytics config
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          STRIPPED=$(printf '%s' "${GOOGLE_SERVICES_JSON_BASE64:-}" | tr -d '[:space:]')
+          if [ -z "$STRIPPED" ]; then
+            echo "::notice::GOOGLE_SERVICES_JSON_BASE64 not set; building Release APK without Firebase Crashlytics"
+            exit 0
+          fi
+          umask 077
+          if ! printf '%s' "$STRIPPED" | base64 -d > android/app/google-services.json || [ ! -s android/app/google-services.json ]; then
+            rm -f android/app/google-services.json
+            echo "::error::GOOGLE_SERVICES_JSON_BASE64 failed to decode to a non-empty file"
+            exit 1
+          fi
+          if ! node -e '
+            const fs = require("node:fs");
+            const cfg = JSON.parse(fs.readFileSync("android/app/google-services.json", "utf8"));
+            const ok = Array.isArray(cfg?.client) && cfg.client.some((c) => c?.client_info?.android_client_info?.package_name === "io.github.hsd221.phonebridge");
+            if (!ok) process.exit(1);
+          ' >/dev/null 2>&1; then
+            rm -f android/app/google-services.json
+            echo "::error::GOOGLE_SERVICES_JSON_BASE64 is not a valid google-services.json for io.github.hsd221.phonebridge"
+            exit 1
+          fi
       - name: Build and sign Release APK
         working-directory: android
         env:
@@ -196,9 +221,9 @@ jobs:
           fi
           mkdir -p "${{ runner.temp }}/apk"
           cp "$APK_SRC" "${{ runner.temp }}/apk/phone-bridge-${EXPECTED_VERSION}.apk"
-      - name: Clean up temporary keystore
+      - name: Clean up temporary keystore and Firebase config
         if: always()
-        run: rm -f "${{ runner.temp }}/release.keystore"
+        run: rm -f "${{ runner.temp }}/release.keystore" android/app/google-services.json
       - uses: actions/upload-artifact@v4
         with:
           name: android-release-apk

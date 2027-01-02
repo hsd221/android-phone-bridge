@@ -16,6 +16,8 @@ bridge-state.json
 *.key
 *.jks
 *.keystore
+android/app/google-services.json
+android/app/src/*/google-services.json
 artifacts/
 .DS_Store
 
