@@ -105,7 +105,11 @@ class LocalUnlocker internal constructor(
                 // Opening a show-when-locked activity can hide an existing bouncer
                 // and clear a user's partial entry. Do not disturb that surface.
                 credential = store.read() ?: throw ToolFailure("USER_UNLOCK_REQUIRED", text(R.string.err_current_unlock_required))
-                val root = systemRoot(accessibility, allowInputMethod = credential.kind == UnlockKind.PASSWORD) ?: unsupported()
+                val root = systemRoot(accessibility, allowInputMethod = credential.kind == UnlockKind.PASSWORD)
+                    ?: (if (credential.kind == UnlockKind.PASSWORD && prefs.shizukuEnabled) {
+                        ui.colorOsPasswordRoot(keyguardWindows(accessibility))
+                    } else null)
+                    ?: unsupported()
                 if (entry(root, credential.kind) == null) unsupported()
                 UnlockDiagnostics.stage(UnlockDiagnostics.Stage.WAITING_FOR_BOUNCER)
                 bouncer = BouncerState.VISIBLE
@@ -210,7 +214,8 @@ class LocalUnlocker internal constructor(
     private fun entry(root: AccessibilityNodeInfo, kind: UnlockKind) = ui.entry(root, kind)
 
     private suspend fun waitForBouncer(accessibility: PhoneAccessibilityService, kind: UnlockKind, timeoutMs: Long, ensure: () -> Unit): BouncerState {
-        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        var deadline = SystemClock.elapsedRealtime() + timeoutMs
+        var unverifiedGraceUsed = false
         val passwordWindow = if (kind == UnlockKind.PASSWORD) PasswordWindowStability() else null
         var state = BouncerState.NOT_OBSERVED
         while (true) {
@@ -218,6 +223,7 @@ class LocalUnlocker internal constructor(
             if (!keyguard.isKeyguardLocked && !keyguard.isDeviceLocked) return BouncerState.UNLOCKED
             val windows = keyguardWindows(accessibility)
             val root = ui.systemRoot(windows, allowInputMethod = kind == UnlockKind.PASSWORD)
+                ?: if (kind == UnlockKind.PASSWORD && prefs.shizukuEnabled) ui.colorOsPasswordRoot(windows) else null
             val field = root?.let { entry(it, kind) }
             if (passwordWindow == null) {
                 if (field != null) return BouncerState.VISIBLE
@@ -229,7 +235,18 @@ class LocalUnlocker internal constructor(
             // 曾看见未通过校验的控件，后续空快照不能把它变回“没看见”。
             if (state == BouncerState.NOT_OBSERVED && (root != null || ui.bouncerPresent(windows))) state = BouncerState.UNVERIFIED
             val remaining = deadline - SystemClock.elapsedRealtime()
-            if (remaining <= 0) return state
+            if (remaining <= 0) {
+                // Controls were seen but no verifiable field yet: on a slow
+                // surface the reveal animation may still be settling. Poll
+                // one bounded grace period before failing closed; the field
+                // checks above still gate any VISIBLE return.
+                if (state == BouncerState.UNVERIFIED && !unverifiedGraceUsed) {
+                    unverifiedGraceUsed = true
+                    deadline = SystemClock.elapsedRealtime() + 2000
+                    continue
+                }
+                return state
+            }
             delay(minOf(100, remaining))
         }
     }
@@ -255,18 +272,73 @@ class LocalUnlocker internal constructor(
         if (reveal) {
             onReveal(RevealPhase.BEFORE_SWIPE)
             ensure()
-            val bounds = revealBounds(accessibility)
-            val x = bounds.exactCenterX()
-            val path = Path().apply {
-                moveTo(x, bounds.top + bounds.height() * .72f)
-                lineTo(x, bounds.top + bounds.height() * .28f)
-            }
+            // Notifications intercept the reveal swipe on ColorOS
+            // (device-verified 2027-01-02: swipe alone expands the shade;
+            // the accessibility dismiss-shade global action does not
+            // collapse the ColorOS keyguard shade; shell collapse plus an
+            // accessibility swipe still did not reveal, while shell
+            // collapse plus a shell-injected swipe reveals reliably).
+            // Obstruction is verified before any reveal action, and
+            // waitForBouncer must still verify the bouncer before any
+            // credential step, whichever reveal path runs.
+            revealBounds(accessibility)
             UnlockDiagnostics.revealing()
-            dispatchLocalGesture(accessibility, path, 500, ensure)
+            val shellDispatched = prefs.shizukuEnabled &&
+                ShizukuCredentialInput.revealBouncer(context, ensure)
+            if (shellDispatched) {
+                // Dispatch success is not reveal success: on AOSP the shell
+                // swipe can be ignored (API 35 emulator, CI 2027-01-02), so
+                // verify the bouncer actually appeared before trusting it.
+                // Only a clean NOT_OBSERVED with no bouncer controls present
+                // may fall back; UNVERIFIED could be a partial pattern, and
+                // a second swipe there is never safe.
+                when (val state = waitForBouncer(accessibility, kind, 3000, ensure)) {
+                    BouncerState.VISIBLE, BouncerState.UNLOCKED -> {
+                        UnlockDiagnostics.revealPath(UnlockDiagnostics.Reveal.SHIZUKU)
+                        onReveal(RevealPhase.AFTER_SWIPE)
+                        ensure()
+                        return state.afterReveal(reveal, prefs.shizukuEnabled)
+                    }
+                    BouncerState.UNVERIFIED -> missingBouncer()
+                    BouncerState.NOT_OBSERVED -> {
+                        if (bouncerPresent(accessibility)) unsupported()
+                        UnlockDiagnostics.revealPath(
+                            UnlockDiagnostics.Reveal.SHIZUKU_FAILED_ACCESSIBILITY,
+                        )
+                        accessibilityReveal(accessibility, ensure)
+                    }
+                }
+            } else {
+                if (prefs.shizukuEnabled) {
+                    UnlockDiagnostics.revealPath(UnlockDiagnostics.Reveal.SHIZUKU_FAILED)
+                } else {
+                    UnlockDiagnostics.revealPath(UnlockDiagnostics.Reveal.ACCESSIBILITY)
+                }
+                accessibilityReveal(accessibility, ensure)
+            }
             onReveal(RevealPhase.AFTER_SWIPE)
             ensure()
         }
-        return waitForBouncer(accessibility, kind, 4000, ensure).afterReveal(reveal, prefs.shizukuEnabled)
+        return waitForBouncer(accessibility, kind, 8000, ensure).afterReveal(reveal, prefs.shizukuEnabled)
+    }
+
+    private suspend fun accessibilityReveal(accessibility: PhoneAccessibilityService, ensure: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            accessibility.performGlobalAction(
+                AccessibilityService.GLOBAL_ACTION_DISMISS_NOTIFICATION_SHADE,
+            )
+            delay(300)
+        }
+        ensure()
+        // Obstruction re-verified immediately before the gesture, including
+        // after a failed shell reveal attempt.
+        val bounds = revealBounds(accessibility)
+        val x = bounds.exactCenterX()
+        val path = Path().apply {
+            moveTo(x, bounds.top + bounds.height() * .72f)
+            lineTo(x, bounds.top + bounds.height() * .28f)
+        }
+        dispatchLocalGesture(accessibility, path, 500, ensure)
     }
 
     private suspend fun awaitRevealWindow(accessibility: PhoneAccessibilityService, ensure: () -> Unit): Boolean {
