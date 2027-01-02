@@ -11,5 +11,13 @@ interface ILocalKeyguard {
     int confirmPassword() = 6;
     int pattern(String value) = 7;
     int reason() = 8;
+    // Fixed action only: collapse notification shade panels and inject the
+    // reveal swipe as shell UID. Coordinates are derived inside the service.
+    int revealBouncer() = 9;
+    // Fixed check only: whether the password can be entered on the
+    // matched profile (key-event mappability on ColorOS). Called during
+    // preflight, before the durable attempt latch, so an unmappable
+    // password fails without consuming the attempt.
+    int validatePassword(String value) = 10;
     void destroy() = 16777114;
 }
