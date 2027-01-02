@@ -58,3 +58,52 @@ internal object KeyguardEntrySelection {
         return select(observation.candidates, observation.profile, isPassword)
     }
 }
+
+/** Observed state of one `pwd_input_layout` candidate on ColorOS. */
+internal data class ColorOsFieldObservation(
+    val isPassword: Boolean,
+    val isVisible: Boolean,
+    val isEmpty: Boolean,
+    val isEnabled: Boolean = true,
+    val isFocused: Boolean = true,
+    val boundsNonEmpty: Boolean = true,
+    val obstructed: Boolean = false,
+)
+
+/**
+ * ColorOS readiness, verified on device 2027-01-02 (realme P1 5G): after
+ * shade-collapse + swipe the password field is enabled, focused, empty,
+ * with non-empty bounds, and key-event injection lands in it. The same
+ * trust checks as the generic path apply — single container, subtree
+ * scoping (done by the caller), enabled/focused/bounds, and no window
+ * obstructing the field. The same-ID wrapper is not a password node and
+ * does not count. Anything else fails closed.
+ */
+internal object ColorOsBouncer {
+    private fun trusted(field: ColorOsFieldObservation): Boolean =
+        field.isPassword && field.isVisible && field.isEnabled && field.isFocused &&
+            field.boundsNonEmpty && !field.obstructed
+
+    fun ready(containerCount: Int, candidates: List<ColorOsFieldObservation>): Boolean =
+        containerCount == 1 &&
+            candidates.count { trusted(it) && it.isEmpty } == 1 &&
+            candidates.none { it.isPassword && it.isVisible && !(trusted(it) && it.isEmpty) }
+
+    /**
+     * Re-verification before KEYCODE_ENTER: every readiness check except
+     * emptiness, since the credential has just been entered.
+     */
+    fun confirmReady(containerCount: Int, candidates: List<ColorOsFieldObservation>): Boolean =
+        containerCount == 1 && candidates.count { trusted(it) } == 1 &&
+            candidates.none { it.isPassword && it.isVisible && !trusted(it) }
+}
+
+/**
+ * Key-event password entry is limited to characters the virtual keyboard
+ * map can produce (in practice ASCII); anything else maps to null and
+ * must be refused during preflight, before the durable attempt latch,
+ * since zero events would be injected. Pure wrapper so JVM tests cover
+ * the null/non-null decision without Android types.
+ */
+internal fun keyEventsMappable(value: String, getEvents: (CharArray) -> Any?): Boolean =
+    getEvents(value.toCharArray()) != null

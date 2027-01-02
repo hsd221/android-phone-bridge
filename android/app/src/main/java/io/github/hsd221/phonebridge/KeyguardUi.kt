@@ -109,7 +109,9 @@ internal class KeyguardUi(private val context: Context) {
         profile: KeyguardProfile,
     ): List<AccessibilityNodeInfo> =
         searchRoot.findAccessibilityNodeInfosByViewId("$owner:id/${profile.entryId}")
-            .filter { it.packageName?.toString() == owner && it.isVisibleToUser && it.isEnabled }
+            .filter {
+                it.packageName?.toString() == owner && it.isVisibleToUser && it.isEnabled
+            }
 
     fun entry(root: AccessibilityNodeInfo, kind: UnlockKind): AccessibilityNodeInfo? {
         val owner = root.packageName?.toString() ?: return null
@@ -127,6 +129,88 @@ internal class KeyguardUi(private val context: Context) {
         return KeyguardEntrySelection.matchedEntry(observations) { it.isPassword }
     }
 
+    /**
+     * Whether [root]'s matched password profile is the ColorOS one.
+     * Derived from the matched (container, entry) profile only, so every
+     * caller agrees regardless of which root helper returned the root.
+     */
+    fun isColorOsPassword(root: AccessibilityNodeInfo): Boolean {
+        val owner = root.packageName?.toString() ?: return false
+        val observations = KeyguardIds.profiles(UnlockKind.PASSWORD).map { profile ->
+            val container = node(root, profile.containerId)
+            KeyguardProfileObservation(
+                profile,
+                containerPresent = container != null,
+                candidates = container?.let { entryCandidates(it, owner, profile) } ?: emptyList(),
+            )
+        }
+        val field = KeyguardEntrySelection.matchedEntry(observations) { it.isPassword } ?: return false
+        return observations.any {
+            it.profile.disambiguateByPassword && it.containerPresent && it.candidates.contains(field)
+        }
+    }
+
+    /**
+     * Root of a ready ColorOS password bouncer, or null. Enforces the
+     * same checks as [systemRoot] — keyguard package + system app,
+     * single container, entry searched inside that container's subtree,
+     * field visible/enabled/focused with non-empty bounds, window bounds
+     * non-empty, and no higher-layer window obstructing the field — so
+     * falling back to it after a [systemRoot] obstruction rejection
+     * cannot bypass that rejection. [requireEmpty] is dropped only for
+     * the confirm re-check after credential entry.
+     */
+    fun colorOsPasswordRoot(
+        windows: List<AccessibilityWindowInfo>,
+        requireEmpty: Boolean = true,
+    ): AccessibilityNodeInfo? {
+        if (!keyguard.isKeyguardLocked || !context.getSystemService(PowerManager::class.java).isInteractive) return null
+        val profile = KeyguardIds.profiles(UnlockKind.PASSWORD).first { it.disambiguateByPassword }
+        val visibleWindows = windows.filter { it.displayId == Display.DEFAULT_DISPLAY }
+        // Unlike systemRoot's firstOrNull, every window is tried: the
+        // ColorOS container may sit in a later keyguard window than the
+        // first entry-bearing one, and each candidate window must pass
+        // the full container/focus/obstruction checks before returning.
+        for (window in visibleWindows) {
+            val root = window.root ?: continue
+            val owner = root.packageName?.toString() ?: continue
+            if (owner !in keyguardPackages || !root.isVisibleToUser) continue
+            if (Rect().also(window::getBoundsInScreen).isEmpty) continue
+            val info = context.packageManager.getApplicationInfo(owner, 0)
+            if (info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0) continue
+            val containers = root.findAccessibilityNodeInfosByViewId("$owner:id/${profile.containerId}")
+                .filter { it.packageName?.toString() == owner && it.isVisibleToUser && it.isEnabled }
+            val container = containers.singleOrNull() ?: continue
+            val candidates = container.findAccessibilityNodeInfosByViewId("$owner:id/${profile.entryId}")
+                .filter { it.packageName?.toString() == owner }
+                .map { field ->
+                    val bounds = Rect().also(field::getBoundsInScreen)
+                    ColorOsFieldObservation(
+                        isPassword = field.isPassword,
+                        isVisible = field.isVisibleToUser,
+                        isEmpty = field.text.isNullOrEmpty(),
+                        isEnabled = field.isEnabled,
+                        isFocused = field.isFocused,
+                        boundsNonEmpty = !bounds.isEmpty,
+                        obstructed = !bounds.isEmpty && visibleWindows.any { other ->
+                            other.layer > window.layer &&
+                                Rect.intersects(bounds, Rect().also(other::getBoundsInScreen)) &&
+                                other.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
+                                other.root?.packageName?.toString() !in keyguardPackages &&
+                                other.root?.packageName?.toString() != context.packageName
+                        },
+                    )
+                }
+            val ready = if (requireEmpty) {
+                ColorOsBouncer.ready(containers.size, candidates)
+            } else {
+                ColorOsBouncer.confirmReady(containers.size, candidates)
+            }
+            if (ready) return root
+        }
+        return null
+    }
+
     fun pinEmptyControls(root: AccessibilityNodeInfo): List<PinEmptyControl> {
         val owner = root.packageName?.toString() ?: return emptyList()
         return PinAutoConfirmPolicy.emptyControlIds.flatMap { id ->
@@ -136,7 +220,7 @@ internal class KeyguardUi(private val context: Context) {
         }
     }
 
-    fun preflight(root: AccessibilityNodeInfo, kind: UnlockKind, pinDigits: Set<Char> = ('0'..'9').toSet()): PinSubmission? {
+    fun preflight(root: AccessibilityNodeInfo, kind: UnlockKind, pinDigits: Set<Char> = ('0'..'9').toSet(), keyEventInjection: Boolean = false): PinSubmission? {
         val owner = root.packageName?.toString()
             ?: unsupported(UnlockDiagnostics.Reason.CONTAINER_UNAVAILABLE)
         // Pair container and entry per profile: candidates are searched in
@@ -158,6 +242,9 @@ internal class KeyguardUi(private val context: Context) {
         // field is selected and refused below as ENTRY_NOT_PROTECTED.
         val field = KeyguardEntrySelection.matchedEntry(observations) { it.isPassword }
             ?: unsupported(UnlockDiagnostics.Reason.ENTRY_UNAVAILABLE)
+        val colorOs = observations.any {
+            it.profile.disambiguateByPassword && it.containerPresent && it.candidates.contains(field)
+        }
         when (kind) {
             UnlockKind.PIN -> {
                 if (!field.isPassword) unsupported(UnlockDiagnostics.Reason.ENTRY_NOT_PROTECTED)
@@ -193,10 +280,24 @@ internal class KeyguardUi(private val context: Context) {
             }
             UnlockKind.PASSWORD -> {
                 if (!field.isPassword) unsupported(UnlockDiagnostics.Reason.ENTRY_NOT_PROTECTED)
-                if (!field.isEditable) unsupported(UnlockDiagnostics.Reason.ENTRY_NOT_EDITABLE)
                 if (!field.text.isNullOrEmpty()) existingInput()
-                if (field.actionList.none { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT } ||
-                    field.actionList.none { it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id }) unsupported(UnlockDiagnostics.Reason.PASSWORD_ACTION_UNAVAILABLE)
+                // Only the Shizuku key-event transport may skip the
+                // editable/SET_TEXT/IME_ENTER contract, and only on the
+                // ColorOS profile whose field is pre-selected (device
+                // evidence: enabled/focused/bounds pass; editable/action
+                // exposure was never proven either way). The accessibility
+                // transport keeps the full contract and fails closed here
+                // rather than later at entry time.
+                if (colorOs && keyEventInjection && !field.isFocused) {
+                    // Key events go to the focused window only; an unfocused
+                    // ColorOS field would silently swallow the credential.
+                    unsupported(UnlockDiagnostics.Reason.ENTRY_NOT_FOCUSED)
+                }
+                if (!(colorOs && keyEventInjection)) {
+                    if (!field.isEditable) unsupported(UnlockDiagnostics.Reason.ENTRY_NOT_EDITABLE)
+                    if (field.actionList.none { it.id == AccessibilityNodeInfo.ACTION_SET_TEXT } ||
+                        field.actionList.none { it.id == AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id }) unsupported(UnlockDiagnostics.Reason.PASSWORD_ACTION_UNAVAILABLE)
+                }
             }
             UnlockKind.PATTERN -> {
                 val bounds = Rect().also(field::getBoundsInScreen)

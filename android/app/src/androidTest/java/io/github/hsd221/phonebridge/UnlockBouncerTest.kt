@@ -152,13 +152,14 @@ class UnlockBouncerTest {
         val value = UnlockDiagnostics.snapshot()
         assertNotNull("No in-memory unlock diagnostics were recorded", value)
         value!!
-        assertEquals(setOf("stage", "outcome", "systemDismiss", "revealAttempted", "credentialAttempted", "reason"), value.keys().asSequence().toSet())
+        assertEquals(setOf("stage", "outcome", "systemDismiss", "revealAttempted", "credentialAttempted", "reveal", "reason"), value.keys().asSequence().toSet())
         assertTrue("Unexpected free-form diagnostic stage", value.getString("stage") in setOf("checking", "waking", "waiting_for_bouncer", "waiting_for_keyguard", "revealing", "preflight", "entering_credential", "verifying"))
         assertEquals(mode, value.getString("systemDismiss"))
         assertEquals(outcome, value.getString("outcome"))
         assertTrue("Unexpected free-form diagnostic reason", value.getString("reason") in UnlockDiagnostics.Reason.entries.map { it.name.lowercase() })
         assertEquals(reason.name.lowercase(), value.getString("reason"))
         assertEquals(credentialAttempted, value.getBoolean("credentialAttempted"))
+        assertTrue("Unexpected reveal transport", value.getString("reveal") in setOf("none", "accessibility", "shizuku", "shizuku_failed", "shizuku_failed_accessibility"))
         if (revealAttempted != null) assertEquals(revealAttempted, value.getBoolean("revealAttempted"))
         activeCredential?.let { assertFalse("Diagnostics exposed a synthetic credential", value.toString().contains(it.value)) }
     }

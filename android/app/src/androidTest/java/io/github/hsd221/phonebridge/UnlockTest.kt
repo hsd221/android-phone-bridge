@@ -203,7 +203,7 @@ class UnlockTest {
 
     private fun assertLastAttempt(mode: String, outcome: String, credentialAttempted: Boolean) {
         val value = ok("phone_status", JSONObject().put("compact", false)).getJSONObject("unlock").getJSONObject("lastAttempt")
-        assertEquals(setOf("stage", "outcome", "systemDismiss", "revealAttempted", "credentialAttempted", "reason"), value.keys().asSequence().toSet())
+        assertEquals(setOf("stage", "outcome", "systemDismiss", "revealAttempted", "credentialAttempted", "reveal", "reason"), value.keys().asSequence().toSet())
         assertTrue("Unexpected free-form diagnostic stage", value.getString("stage") in setOf("checking", "waking", "waiting_for_bouncer", "waiting_for_keyguard", "revealing", "preflight", "entering_credential", "verifying"))
         assertEquals(mode, value.getString("systemDismiss"))
         assertEquals(outcome, value.getString("outcome"))

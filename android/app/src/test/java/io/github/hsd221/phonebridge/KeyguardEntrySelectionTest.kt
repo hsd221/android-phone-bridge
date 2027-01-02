@@ -105,3 +105,76 @@ class KeyguardEntrySelectionTest {
         )
     }
 }
+
+class ColorOsBouncerTest {
+    private fun obs(
+        password: Boolean,
+        visible: Boolean = true,
+        empty: Boolean = true,
+        enabled: Boolean = true,
+        focused: Boolean = true,
+        boundsNonEmpty: Boolean = true,
+        obstructed: Boolean = false,
+    ) = ColorOsFieldObservation(password, visible, empty, enabled, focused, boundsNonEmpty, obstructed)
+
+    @org.junit.Test fun wrapperPlusEmptyPasswordFieldIsReady() {
+        org.junit.Assert.assertTrue(ColorOsBouncer.ready(1, listOf(obs(false), obs(true))))
+    }
+    @org.junit.Test fun noContainerFailsClosed() {
+        org.junit.Assert.assertFalse(ColorOsBouncer.ready(0, listOf(obs(true))))
+    }
+    @org.junit.Test fun duplicateContainersFailClosed() {
+        org.junit.Assert.assertFalse(ColorOsBouncer.ready(2, listOf(obs(true))))
+    }
+    @org.junit.Test fun nonEmptyFieldFailsClosed() {
+        org.junit.Assert.assertFalse(ColorOsBouncer.ready(1, listOf(obs(false), obs(true, empty = false))))
+    }
+    @org.junit.Test fun twoPasswordFieldsFailClosed() {
+        org.junit.Assert.assertFalse(ColorOsBouncer.ready(1, listOf(obs(true), obs(true))))
+    }
+    @org.junit.Test fun hiddenFieldFailsClosed() {
+        org.junit.Assert.assertFalse(ColorOsBouncer.ready(1, listOf(obs(true, visible = false))))
+    }
+    @org.junit.Test fun wrapperOnlyFailsClosed() {
+        org.junit.Assert.assertFalse(ColorOsBouncer.ready(1, listOf(obs(false))))
+    }
+    @org.junit.Test fun disabledFieldFailsClosed() {
+        org.junit.Assert.assertFalse(ColorOsBouncer.ready(1, listOf(obs(true, enabled = false))))
+    }
+    @org.junit.Test fun unfocusedFieldFailsClosed() {
+        org.junit.Assert.assertFalse(ColorOsBouncer.ready(1, listOf(obs(true, focused = false))))
+    }
+    @org.junit.Test fun emptyBoundsFailClosed() {
+        org.junit.Assert.assertFalse(ColorOsBouncer.ready(1, listOf(obs(true, boundsNonEmpty = false))))
+    }
+    @org.junit.Test fun obstructedFieldFailsClosed() {
+        org.junit.Assert.assertFalse(ColorOsBouncer.ready(1, listOf(obs(true, obstructed = true))))
+    }
+    @org.junit.Test fun confirmReadyDropsOnlyEmptiness() {
+        // Non-empty after entry is expected; every other veto still applies.
+        org.junit.Assert.assertTrue(ColorOsBouncer.confirmReady(1, listOf(obs(false), obs(true, empty = false))))
+        org.junit.Assert.assertFalse(ColorOsBouncer.confirmReady(1, listOf(obs(true, empty = false, focused = false))))
+        org.junit.Assert.assertFalse(ColorOsBouncer.confirmReady(1, listOf(obs(true, empty = false, obstructed = true))))
+        org.junit.Assert.assertFalse(ColorOsBouncer.confirmReady(1, listOf(obs(true, empty = false, enabled = false))))
+        org.junit.Assert.assertFalse(ColorOsBouncer.confirmReady(0, listOf(obs(true, empty = false))))
+        org.junit.Assert.assertFalse(ColorOsBouncer.confirmReady(2, listOf(obs(true, empty = false))))
+    }
+}
+
+class KeyEventMappabilityTest {
+    @org.junit.Test fun mappableWhenEventsProduced() {
+        org.junit.Assert.assertTrue(keyEventsMappable("abc123") { arrayOfNulls<Any>(it.size) })
+    }
+    @org.junit.Test fun unmappableWhenEventsNull() {
+        // Virtual keyboard returns null for characters it cannot produce
+        // (non-ASCII); that must refuse before the attempt latch.
+        org.junit.Assert.assertFalse(keyEventsMappable("pässwörd") { null })
+    }
+    @org.junit.Test fun readyRejectsSecondUntrustedPasswordField() {
+        // Aligns ready() with confirmReady(): a second visible password
+        // field that is not trusted fails closed even when empty.
+        val trusted = ColorOsFieldObservation(true, true, true)
+        val untrusted = ColorOsFieldObservation(true, true, true, isFocused = false)
+        org.junit.Assert.assertFalse(ColorOsBouncer.ready(1, listOf(trusted, untrusted)))
+    }
+}
