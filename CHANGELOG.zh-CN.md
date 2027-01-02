@@ -4,6 +4,20 @@
 
 本文件记录 Android Phone Bridge 面向用户的主要版本变更。
 
+## [0.4.2-pre.3] - 2027-01-02
+
+### 新增
+- **可选 Firebase Crashlytics 崩溃上报（默认关闭）**：包含 Firebase 配置的构建在用户明确开启前保持关闭且不初始化；首次启动确认免责声明后提供对称二选一弹窗，也可随时在“设置”中切换。报告发往 Google（而非自建 Bridge），包含崩溃/ANR 堆栈、错误类型与提示文字（意外崩溃自带文字按原样发送）、基础会话信息、设备与系统信息、应用版本及随机安装编号；不引入 Analytics 或 `AD_ID`，不主动附带工具报错、屏幕内容或凭据；关闭后停止自动上报并删除本地未发出报告，但不撤回已发送给 Google 的报告（通常保留约 90 天）。源码构建在无 `google-services.json` 或传 `-PdisableFirebase=true` 时编译零依赖空实现。
+
+### 调整与优化
+- **依赖更新**：将 `ws` 从 `8.23.0` 升级至 `8.23.4`。
+
+### 修复
+- **ColorOS 密码解锁界面识别与唤起**：新增 ColorOS `pwd_input_layout` 密码解锁配置，按配置配对校验容器与输入框并限定密码节点消歧范围（AOSP `pinEntry`/`passwordEntry` 重复节点仍 fail-closed）；新增 Shizuku `revealBouncer` 唤起流程（`collapsePanels` 及 `cmd statusbar collapse` 回退、等待稳定与按屏幕尺寸上滑，保留无障碍回退），并在严格信任与遮挡校验下使用 Shizuku 按键事件输入和确认密码（无障碍在 ColorOS 密码输入场景下 fail-closed）；解锁诊断新增固定 `reveal` 字段（`none`/`accessibility`/`shizuku`/`shizuku_failed`）。
+
+### 文档
+- 完善双语 README、安全策略、Android 界面与实现文档中的可选 Firebase Crashlytics 披露说明（明确接收方为 Google、基础会话/FID/服务数据范围、撤回同意边界、保留期限、源码构建跳过方式，以及中文 README 的网络环境限制提示），并同步 ColorOS 解锁协议与实现文档。
+
 ## [0.4.2-pre.2] - 2027-01-01
 
 ### 新增

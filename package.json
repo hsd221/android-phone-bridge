@@ -1,6 +1,6 @@
 {
   "name": "android-phone-bridge",
-  "version": "0.4.2-pre.2",
+  "version": "0.4.2-pre.3",
   "mcpName": "io.github.hsd221/android-phone-bridge",
   "type": "module",
   "description": "Self-hosted MCP bridge for an Android phone",

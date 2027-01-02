@@ -4,6 +4,20 @@
 
 All notable user-facing changes to Android Phone Bridge are documented in this file.
 
+## [0.4.2-pre.3] - 2027-01-02
+
+### Added
+- **Optional Firebase Crashlytics crash reporting (off by default)**: Builds with Firebase Crashlytics configured stay disabled and uninitialized until explicitly turned on via the symmetric prompt shown after the disclaimer on first launch or in **Settings**. Reports are sent to Google (not your self-hosted Bridge) and include crash/ANR stack traces, error types and messages (unexpected crash messages as-is), basic session events, device/OS info, app version, and random installation identifiers; Analytics and `AD_ID` are excluded, tool errors/screen content/credentials are not actively attached, and disabling stops uploads and clears unsent local reports without deleting reports already sent to Google (typically retained for 90 days). Source builds without `google-services.json` (or with `-PdisableFirebase=true`) compile a zero-dependency no-op backend.
+
+### Changed
+- **Dependency update**: Bumped `ws` from `8.23.0` to `8.23.4`.
+
+### Fixed
+- **ColorOS password bouncer unlock**: Recognized the ColorOS `pwd_input_layout` password bouncer with profile-paired container/entry checks and scoped password-node disambiguation (keeping AOSP `pinEntry`/`passwordEntry` duplicate nodes fail-closed). Added a Shizuku `revealBouncer` sequence (`collapsePanels` with `cmd statusbar collapse` fallback, settle, and display-metric swipe) with accessibility fallback, Shizuku key-event entry and confirmation under strict trust/obstruction checks (accessibility fails closed for ColorOS password entry), and a fixed `reveal` diagnostic field (`none`/`accessibility`/`shizuku`/`shizuku_failed`).
+
+### Docs
+- Expanded bilingual Firebase Crashlytics disclosure notes across the README, Security Policy, Android UI guide, and implementation docs (including Google as recipient, session/FID/service-data scope, withdrawal boundaries, retention periods, source-build opt-out, and network reachability notes in the Chinese README), and updated ColorOS unlock protocol/implementation documentation.
+
 ## [0.4.2-pre.2] - 2027-01-01
 
 ### Added
