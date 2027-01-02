@@ -4,7 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** OEM credential-control ID profiles; node selection itself needs a device. */
+/** OEM credential-control ID profiles; selection logic is in KeyguardEntrySelectionTest. */
 class KeyguardIdsTest {
     @Test fun passwordProfileCoversAospAndColorOs() {
         // ColorOS IDs verified on a realme P1 5G (Android 16/ColorOS):
@@ -15,6 +15,28 @@ class KeyguardIdsTest {
             listOf("keyguard_password_view", "oplusos_kgd_security_password_view"),
             KeyguardIds.containerIds(UnlockKind.PASSWORD),
         )
+    }
+
+    @Test fun profilesPairContainerWithEntryAndScopeDisambiguationToColorOs() {
+        assertEquals(
+            listOf(
+                KeyguardProfile("keyguard_password_view", "passwordEntry"),
+                KeyguardProfile(
+                    "oplusos_kgd_security_password_view",
+                    "pwd_input_layout",
+                    disambiguateByPassword = true,
+                ),
+            ),
+            KeyguardIds.profiles(UnlockKind.PASSWORD),
+        )
+        for (kind in UnlockKind.entries) {
+            for (profile in KeyguardIds.profiles(kind)) {
+                assertEquals(
+                    profile.entryId == "pwd_input_layout",
+                    profile.disambiguateByPassword,
+                )
+            }
+        }
     }
 
     @Test fun pinAndPatternStayAospOnly() {

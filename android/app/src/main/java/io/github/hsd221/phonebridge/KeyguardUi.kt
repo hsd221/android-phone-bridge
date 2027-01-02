@@ -16,23 +16,33 @@ import android.view.accessibility.AccessibilityWindowInfo
  * device provides evidence for those surfaces.
  */
 internal object KeyguardIds {
-    fun entryIds(kind: UnlockKind): List<String> = when (kind) {
-        UnlockKind.PIN -> listOf("pinEntry")
-        // ColorOS reuses pwd_input_layout for both the wrapper layout and
-        // the password EditText inside it; entry selection below prefers
-        // the password node so the duplicate ID stays unambiguous.
-        UnlockKind.PASSWORD -> listOf("passwordEntry", "pwd_input_layout")
-        UnlockKind.PATTERN -> listOf("lockPatternView")
+    // Container and entry IDs are paired per profile; preflight only
+    // accepts an entry under its own profile's container. ColorOS reuses
+    // pwd_input_layout for both the wrapper layout and the password
+    // EditText inside it, so that profile alone disambiguates by
+    // isPassword; duplicate AOSP pinEntry/passwordEntry nodes keep
+    // failing closed via singleOrNull.
+    fun profiles(kind: UnlockKind): List<KeyguardProfile> = when (kind) {
+        UnlockKind.PIN -> listOf(KeyguardProfile("keyguard_pin_view", "pinEntry"))
+        UnlockKind.PASSWORD -> listOf(
+            KeyguardProfile("keyguard_password_view", "passwordEntry"),
+            KeyguardProfile(
+                "oplusos_kgd_security_password_view",
+                "pwd_input_layout",
+                disambiguateByPassword = true,
+            ),
+        )
+        UnlockKind.PATTERN -> listOf(KeyguardProfile("keyguard_pattern_view", "lockPatternView"))
     }
 
-    fun containerIds(kind: UnlockKind): List<String> = when (kind) {
-        UnlockKind.PIN -> listOf("keyguard_pin_view")
-        UnlockKind.PASSWORD -> listOf("keyguard_password_view", "oplusos_kgd_security_password_view")
-        UnlockKind.PATTERN -> listOf("keyguard_pattern_view")
-    }
+    fun entryIds(kind: UnlockKind): List<String> = profiles(kind).map { it.entryId }
 
-    // Presence markers only: entry IDs plus the ColorOS password container,
-    // whose entry ID is duplicated on a wrapper and so is not unique alone.
+    fun containerIds(kind: UnlockKind): List<String> = profiles(kind).map { it.containerId }
+
+    // Presence markers only: bouncerPresent() checks whether any marker is
+    // visible, not that it is unique, so the duplicated ColorOS entry ID
+    // is fine here. The ColorOS container is included as well in case it
+    // is visible before its entry is.
     val bouncerIds: List<String> =
         UnlockKind.entries.flatMap { entryIds(it) } + "oplusos_kgd_security_password_view"
 }
@@ -93,20 +103,28 @@ internal class KeyguardUi(private val context: Context) {
             it.packageName?.toString() == owner && it.isVisibleToUser && it.isEnabled
         }
     }
+    private fun entryCandidates(
+        searchRoot: AccessibilityNodeInfo,
+        owner: String,
+        profile: KeyguardProfile,
+    ): List<AccessibilityNodeInfo> =
+        searchRoot.findAccessibilityNodeInfosByViewId("$owner:id/${profile.entryId}")
+            .filter { it.packageName?.toString() == owner && it.isVisibleToUser && it.isEnabled }
+
     fun entry(root: AccessibilityNodeInfo, kind: UnlockKind): AccessibilityNodeInfo? {
         val owner = root.packageName?.toString() ?: return null
-        val candidates = KeyguardIds.entryIds(kind).flatMap { id ->
-            root.findAccessibilityNodeInfosByViewId("$owner:id/$id")
-                .filter { it.packageName?.toString() == owner && it.isVisibleToUser && it.isEnabled }
+        // No container check here (preflight pairs container and entry);
+        // selection is still per profile, so isPassword disambiguation
+        // applies only to the ColorOS pwd_input_layout candidates and
+        // candidates under two profiles stay ambiguous.
+        val observations = KeyguardIds.profiles(kind).map { profile ->
+            KeyguardProfileObservation(
+                profile,
+                containerPresent = true,
+                candidates = entryCandidates(root, owner, profile),
+            )
         }
-        // ColorOS duplicates the entry ID on a non-password wrapper layout;
-        // the actual credential field is the password node. Ambiguity among
-        // password nodes still fails closed via singleOrNull. A field that
-        // is not password-protected is returned as-is so preflight can
-        // refuse it explicitly instead of treating it as absent.
-        val pool = if (kind == UnlockKind.PATTERN) candidates
-            else candidates.filter { it.isPassword }.ifEmpty { candidates }
-        return pool.singleOrNull()
+        return KeyguardEntrySelection.matchedEntry(observations) { it.isPassword }
     }
 
     fun pinEmptyControls(root: AccessibilityNodeInfo): List<PinEmptyControl> {
@@ -119,17 +137,33 @@ internal class KeyguardUi(private val context: Context) {
     }
 
     fun preflight(root: AccessibilityNodeInfo, kind: UnlockKind, pinDigits: Set<Char> = ('0'..'9').toSet()): PinSubmission? {
-        if (KeyguardIds.containerIds(kind).none { node(root, it) != null }) {
+        val owner = root.packageName?.toString()
+            ?: unsupported(UnlockDiagnostics.Reason.CONTAINER_UNAVAILABLE)
+        // Pair container and entry per profile: candidates are searched in
+        // the matched container's subtree, so an entry is only accepted
+        // under its own profile's container, never mixed across profiles.
+        val observations = KeyguardIds.profiles(kind).map { profile ->
+            val container = node(root, profile.containerId)
+            KeyguardProfileObservation(
+                profile,
+                containerPresent = container != null,
+                candidates = container?.let { entryCandidates(it, owner, profile) } ?: emptyList(),
+            )
+        }
+        if (observations.none { it.containerPresent }) {
             unsupported(UnlockDiagnostics.Reason.CONTAINER_UNAVAILABLE)
         }
-        val field = entry(root, kind) ?: unsupported(UnlockDiagnostics.Reason.ENTRY_UNAVAILABLE)
+        // Null here covers absent, ambiguous and duplicated non-password
+        // ColorOS candidates: all ENTRY_UNAVAILABLE. A single non-password
+        // field is selected and refused below as ENTRY_NOT_PROTECTED.
+        val field = KeyguardEntrySelection.matchedEntry(observations) { it.isPassword }
+            ?: unsupported(UnlockDiagnostics.Reason.ENTRY_UNAVAILABLE)
         when (kind) {
             UnlockKind.PIN -> {
                 if (!field.isPassword) unsupported(UnlockDiagnostics.Reason.ENTRY_NOT_PROTECTED)
                 if (!field.text.isNullOrEmpty()) existingInput()
                 if (pinDigits.any { node(root, "key$it")?.isClickable != true }) unsupported(UnlockDiagnostics.Reason.DIGIT_CONTROL_UNAVAILABLE)
                 if (node(root, "key_enter")?.isClickable == true) return PinSubmission.EXPLICIT_ENTER
-                val owner = root.packageName?.toString() ?: unsupported()
                 // Do not reinterpret a disabled/ambiguous confirmation control as
                 // auto-confirm. The supported MIUI profile has no Enter control.
                 if (root.findAccessibilityNodeInfosByViewId("$owner:id/key_enter").isNotEmpty()) {
